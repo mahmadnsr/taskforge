@@ -2,12 +2,12 @@ import { Field, ID, InputType } from '@nestjs/graphql';
 import {
   IsDate,
   IsEnum,
-  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { HasNoControlCharacters, IsNotBlank } from '../../common/validation/input-validation.js';
 import { Type } from 'class-transformer';
 import { TaskPriority } from '@prisma/client';
 
@@ -24,13 +24,15 @@ export class UpdateTaskInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
+  @IsNotBlank()
+  @HasNoControlCharacters()
   @MaxLength(200)
   title?: string;
 
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
+  @HasNoControlCharacters(true)
   @MaxLength(5000)
   description?: string | null;
 

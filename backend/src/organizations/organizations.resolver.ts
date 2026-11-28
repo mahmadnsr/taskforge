@@ -4,6 +4,7 @@ import { OrganizationsService } from './organizations.service.js';
 import { Organization } from './entities/organization.entity.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { UUID_ARGUMENT_PIPE } from '../common/validation/input-validation.js';
 
 @Resolver(() => Organization)
 export class OrganizationsResolver {
@@ -19,7 +20,7 @@ export class OrganizationsResolver {
   @UseGuards(JwtAuthGuard)
   organization(
     @CurrentUser() user: { id: string },
-    @Args('id', { type: () => ID }) id: string,
+    @Args('id', { type: () => ID }, UUID_ARGUMENT_PIPE) id: string,
   ) {
     return this.organizationsService.findOneForMember(user.id, id);
   }

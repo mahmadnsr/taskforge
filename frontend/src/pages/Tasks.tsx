@@ -5,6 +5,7 @@ import { useAuth } from '../auth/useAuth'
 import { TaskDetailsPanel } from './TaskDetailsPanel'
 import './workspace-pages.css'
 import { MY_ORGANIZATIONS, ORGANIZATION_MEMBERS, ORGANIZATION_PROJECTS, SEARCH_PROJECT_TASKS, TASK_PROJECT_MEMBERS } from './tasks.graphql'
+import { validateOptionalText, validateRequiredText } from '../utils/validation'
 
 type Organization = { id: string; name: string; slug: string }
 type Project = { id: string; organizationId: string; name: string; status: string }
@@ -337,15 +338,10 @@ function TaskModal({
 
     const nextErrors: Record<string, string> = {}
 
-    if (!cleanTitle) {
-      nextErrors.title = 'Task title is required. Enter a clear, descriptive title.'
-    } else if (cleanTitle.length > 200) {
-      nextErrors.title = 'Task title must be 200 characters or fewer.'
-    }
-
-    if (cleanDescription.length > 5000) {
-      nextErrors.description = 'Description must be 5,000 characters or fewer.'
-    }
+    const titleResult = validateRequiredText(cleanTitle, 'Task title', 200)
+    const descriptionResult = validateOptionalText(cleanDescription, 'Task description', 5000)
+    if (!titleResult.valid) nextErrors.title = titleResult.message
+    if (!descriptionResult.valid) nextErrors.description = descriptionResult.message
 
     setFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
@@ -601,12 +597,10 @@ function TaskEditModal({
     setError('')
 
     const nextErrors: Record<string, string> = {}
-    if (!title.trim()) {
-      nextErrors.title = 'Task title is required.'
-    }
-    if (description.trim().length > 5000) {
-      nextErrors.description = 'Description must be 5,000 characters or fewer.'
-    }
+    const titleResult = validateRequiredText(title, 'Task title', 200)
+    const descriptionResult = validateOptionalText(description, 'Task description', 5000)
+    if (!titleResult.valid) nextErrors.title = titleResult.message
+    if (!descriptionResult.valid) nextErrors.description = descriptionResult.message
 
     setFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
@@ -826,7 +820,11 @@ function TaskCommentsPanel({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmed = content.trim()
-    if (!trimmed) return
+    const contentResult = validateRequiredText(trimmed, 'Comment', 5000, true)
+    if (!contentResult.valid) {
+      setError(contentResult.message)
+      return
+    }
 
     setError('')
     try {
@@ -1467,6 +1465,7 @@ export default function Tasks() {
 
               <input
                 type="search"
+                maxLength={100}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search tasks..."

@@ -32,6 +32,7 @@ describe('notifications-cursor', () => {
 
   it.each([
     '',
+    'a'.repeat(513),
     '%%%invalid%%%',
     'abc=',
     'eyJpZCI6',

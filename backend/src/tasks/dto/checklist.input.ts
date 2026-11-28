@@ -1,5 +1,6 @@
 import { Field, ID, InputType, Int } from '@nestjs/graphql';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { HasNoControlCharacters, IsNotBlank } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class ChecklistTaskInput {
@@ -9,7 +10,7 @@ export class ChecklistTaskInput {
 
 @InputType()
 export class AddChecklistItemInput extends ChecklistTaskInput {
-  @Field() @IsString() @IsNotEmpty() @MaxLength(500) content!: string;
+  @Field() @IsString() @IsNotBlank() @HasNoControlCharacters() @MaxLength(500) content!: string;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(499) position?: number;
 }
 
@@ -20,7 +21,7 @@ export class ChecklistItemInput extends ChecklistTaskInput {
 
 @InputType()
 export class UpdateChecklistItemInput extends ChecklistItemInput {
-  @Field() @IsString() @IsNotEmpty() @MaxLength(500) content!: string;
+  @Field() @IsString() @IsNotBlank() @HasNoControlCharacters() @MaxLength(500) content!: string;
 }
 
 @InputType()
@@ -30,5 +31,5 @@ export class SetChecklistItemCompletedInput extends ChecklistItemInput {
 
 @InputType()
 export class ReorderChecklistItemsInput extends ChecklistTaskInput {
-  @Field(() => [ID]) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
+  @Field(() => [ID]) @IsArray() @ArrayNotEmpty() @ArrayMaxSize(500) @IsUUID('all', { each: true }) itemIds!: string[];
 }

@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { Logo } from '../components/Logo' // Naya Logo Import
+import { validateEmail, validateLoginPassword } from '../utils/validation'
 
 const EMAIL_MAX_LENGTH = 254
-const PASSWORD_MAX_LENGTH = 128
 
 type LoginLocationState = {
   from?: string
@@ -39,17 +39,10 @@ export default function Login() {
 
     const nextErrors: Record<string, string> = {}
 
-    if (
-      normalizedEmail.length === 0 ||
-      normalizedEmail.length > EMAIL_MAX_LENGTH ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-    ) {
-      nextErrors.email = 'Enter a valid email address (e.g. name@company.com).'
-    }
-
-    if (password.length === 0 || password.length > PASSWORD_MAX_LENGTH) {
-      nextErrors.password = 'Password is required and must be 128 characters or fewer.'
-    }
+    const emailResult = validateEmail(normalizedEmail)
+    const passwordResult = validateLoginPassword(password)
+    if (!emailResult.valid) nextErrors.email = emailResult.message
+    if (!passwordResult.valid) nextErrors.password = passwordResult.message
 
     setFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
@@ -142,7 +135,6 @@ export default function Login() {
                   name="password"
                   type="password"
                   autoComplete="current-password"
-                  maxLength={PASSWORD_MAX_LENGTH}
                   required
                   value={password}
                   onChange={(event) => {

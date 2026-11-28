@@ -8,6 +8,7 @@ Max,
 MaxLength,
 Min,
 } from 'class-validator';
+import { CURSOR_MAX_LENGTH, HasNoControlCharacters } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class TaskCommentsPaginationInput {
@@ -29,6 +30,7 @@ first = 10;
 @Field({ nullable: true })
 @IsOptional()
 @IsString()
-@MaxLength(256)
+@HasNoControlCharacters()
+@MaxLength(CURSOR_MAX_LENGTH)
 after?: string;
 }

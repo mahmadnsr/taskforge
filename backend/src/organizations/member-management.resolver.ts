@@ -5,6 +5,7 @@ import { OrganizationMember } from './entities/organization-member.entity.js';
 import { UpdateMemberRoleInput } from './dto/update-member-role.input.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { UUID_ARGUMENT_PIPE } from '../common/validation/input-validation.js';
 
 @Resolver(() => OrganizationMember)
 export class MemberManagementResolver {
@@ -23,8 +24,8 @@ export class MemberManagementResolver {
   @UseGuards(JwtAuthGuard)
   removeMember(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('userId', { type: () => ID }) userId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('userId', { type: () => ID }, UUID_ARGUMENT_PIPE) userId: string,
   ) {
     return this.memberManagement.removeMember(user.id, organizationId, userId);
   }

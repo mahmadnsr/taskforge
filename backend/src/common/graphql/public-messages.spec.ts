@@ -181,6 +181,10 @@ describe('DTO fields and rules vs. the validation feedback allowlists', () => {
     IsBoolean: 'isBoolean',
     IsArray: 'isArray',
     ArrayMaxSize: 'arrayMaxSize',
+    ArrayNotEmpty: 'arrayNotEmpty',
+    IsNotBlank: 'isNotBlank',
+    HasNoControlCharacters: 'hasNoControlCharacters',
+    IsUtf8ByteLength: 'isUtf8ByteLength',
     Min: 'min',
     Max: 'max',
     IsOptional: null, // reports no constraint
@@ -192,7 +196,7 @@ describe('DTO fields and rules vs. the validation feedback allowlists', () => {
   }));
 
   const dtoTexts = texts.filter(({ text }) =>
-    /from 'class-validator'/.test(text),
+    /@InputType\(/.test(text) && /from 'class-validator'/.test(text),
   );
 
   it('finds the DTO files (guards against a broken scanner)', () => {
@@ -201,7 +205,7 @@ describe('DTO fields and rules vs. the validation feedback allowlists', () => {
 
   it('every class-validator decorator in src/ maps to an approved constraint', () => {
     const decorator =
-      /@((?:Is|Min|Max|Length|Matches|Array|Validat|Contains|NotContains|Equals|NotEquals|Allow|Ignore|Custom)\w*)\s*\(/g;
+      /@((?:Is|Has|Min|Max|Length|Matches|Array|Validat|Contains|NotContains|Equals|NotEquals|Allow|Ignore|Custom)\w*)\s*\(/g;
 
     const unknown = dtoTexts.flatMap(({ file, text }) =>
       [...text.matchAll(decorator)]
@@ -213,14 +217,14 @@ describe('DTO fields and rules vs. the validation feedback allowlists', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('no custom validators are registered in src/', () => {
+  it('custom validators are registered only in the reviewed validation module', () => {
     const offenders = texts
       .filter(({ text }) =>
         /registerDecorator|ValidatorConstraint|ValidateBy\b/.test(text),
       )
       .map(({ file }) => file);
 
-    expect(offenders).toEqual([]);
+    expect(offenders).toEqual(['common/validation/input-validation.ts']);
   });
 
   it('every approved constraint is used by some DTO, and every used one is approved', () => {
@@ -228,7 +232,7 @@ describe('DTO fields and rules vs. the validation feedback allowlists', () => {
 
     for (const { text } of dtoTexts) {
       for (const m of text.matchAll(
-        /@(Is\w+|Min\w*|Max\w*|Array\w*|Length|Matches)\s*\(/g,
+        /@(Is\w+|Has\w+|Min\w*|Max\w*|Array\w*|Length|Matches)\s*\(/g,
       )) {
         const constraint = DECORATOR_TO_CONSTRAINT[m[1]];
         if (constraint) used.add(constraint);

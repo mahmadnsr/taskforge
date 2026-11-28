@@ -5,8 +5,10 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
+import { CURSOR_MAX_LENGTH, HasNoControlCharacters } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class NotificationsPaginationInput {
@@ -24,5 +26,7 @@ export class NotificationsPaginationInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
+  @HasNoControlCharacters()
+  @MaxLength(CURSOR_MAX_LENGTH)
   after?: string;
 }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -117,6 +118,10 @@ export class NotificationsService {
     input: NotificationsPaginationInput,
   ) {
     const { organizationId, first, after } = input;
+
+    if (!Number.isInteger(first) || first < 1 || first > 100) {
+      throw new BadRequestException('Page size must be an integer between 1 and 100');
+    }
 
     const role = await this.assertOrganizationMembership(userId, organizationId);
 

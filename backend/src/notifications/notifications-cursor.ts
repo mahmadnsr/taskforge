@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { CURSOR_MAX_LENGTH } from '../common/validation/input-validation.js';
 
 interface NotificationCursor {
   createdAt: string;
@@ -15,7 +16,7 @@ export function decodeNotificationCursor(
   cursor: string,
 ): NotificationCursor {
   try {
-    if (!cursor || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
+    if (!cursor || cursor.length > CURSOR_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
       throw new Error('Invalid Base64URL encoding');
     }
 

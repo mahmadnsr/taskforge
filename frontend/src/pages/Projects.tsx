@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@apollo/client/react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { ProjectAnalyticsPanel } from './AnalyticsPanels'
+import { validateOptionalText, validateRequiredText } from '../utils/validation'
 import './workspace-pages.css'
 
 const MY_ORGANIZATIONS = gql`
@@ -534,15 +535,10 @@ function ProjectModal({
 
     const nextErrors: Record<string, string> = {}
 
-    if (!trimmedName) {
-      nextErrors.name = 'Project name is required. Enter a short, descriptive name.'
-    } else if (trimmedName.length > 100) {
-      nextErrors.name = 'Project name must be 100 characters or fewer.'
-    }
-
-    if (trimmedDescription.length > 1000) {
-      nextErrors.description = 'Description must be 1,000 characters or fewer.'
-    }
+    const nameResult = validateRequiredText(trimmedName, 'Project name', 100)
+    const descriptionResult = validateOptionalText(trimmedDescription, 'Project description', 1000)
+    if (!nameResult.valid) nextErrors.name = nameResult.message
+    if (!descriptionResult.valid) nextErrors.description = descriptionResult.message
 
     setFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
@@ -1105,6 +1101,7 @@ export default function Projects() {
                       <input
                         type="search"
                         aria-label="Search projects"
+                        maxLength={100}
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder="Search projects…"
