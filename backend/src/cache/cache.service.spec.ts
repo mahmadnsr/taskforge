@@ -151,6 +151,27 @@ describe('CacheService', () => {
     expect(redisMock.set).not.toHaveBeenCalled();
   });
 
+  it('returns heartbeat strings from Redis', async () => {
+    redisMock.get.mockResolvedValueOnce('worker-id');
+    await expect(service.getString('heartbeat')).resolves.toBe('worker-id');
+    expect(redisMock.get).toHaveBeenCalledWith('heartbeat');
+  });
+
+  it('returns null when a heartbeat key is absent', async () => {
+    await expect(service.getString('heartbeat')).resolves.toBeNull();
+  });
+
+  it('returns undefined when Redis is disconnected', async () => {
+    redisMock.status = 'end';
+    await expect(service.getString('heartbeat')).resolves.toBeUndefined();
+    expect(redisMock.get).not.toHaveBeenCalled();
+  });
+
+  it('returns undefined when a heartbeat read fails', async () => {
+    redisMock.get.mockRejectedValueOnce(new Error('Redis unavailable'));
+    await expect(service.getString('heartbeat')).resolves.toBeUndefined();
+  });
+
   it('disconnects Redis when the module is destroyed', async () => {
     await service.onModuleDestroy();
 

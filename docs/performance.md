@@ -74,3 +74,58 @@ separately from the historical measurements above.
 - [Staging benchmark script](../staging/performance-benchmark.mjs)
 - [Reliability verification](../staging/reliability-qa.mjs)
 - [Staging instructions](../staging/README.md)
+
+## Combined Deployment Benchmark
+
+Benchmark date: November 28, 2026.
+
+### Environment
+
+- Isolated local Docker environment.
+- Node.js 22, PostgreSQL 18 and Redis 7.
+- Combined API and BullMQ worker.
+- Application limit: 512 MiB RAM and 0.1 CPU core.
+- PostgreSQL, Redis and Mailpit ran separately.
+- Worker concurrency: 1.
+- Worker idle blocking interval: 180 seconds.
+- Heartbeat interval: 60 seconds.
+- Redis idle measurement: approximately 600 seconds.
+
+### Results
+
+| Metric | Measured result |
+| --- | --- |
+| Stabilized idle memory | 154.6 MiB |
+| Post-workload memory | 130.3 MiB |
+| Highest observed peak memory | 185.29 MiB |
+| Post-workload CPU snapshot | 0.02% |
+| Observed OOM events | 0 |
+| Filtered Redis commands during measurement | 104 |
+| Estimated monthly filtered idle commands | 449,238 |
+| Synthetic queue jobs completed | 3/3 |
+| Mean observed job completion | 536.30 ms |
+| Redis connectivity recovery | 9.34 seconds |
+| Worker crash recovery | 130.48 seconds |
+| Graceful container shutdown | 1.30 seconds |
+| Functional backend QA | Passed |
+| Backend regression | 928 tests across 58 files |
+| Backend build and lint | Passed |
+
+The previous stabilized configuration used a 60-second blocking interval
+and 30-second heartbeat, producing an estimated 734,230 filtered monthly
+Redis commands. The final configuration reduced that estimate by 38.8%.
+
+### Limitations
+
+- Memory measurements cover the application container only.
+- CPU snapshots do not establish sustained throughput.
+- Job completion measurements include 500 ms status polling.
+- Redis estimates exclude selected operational commands and extrapolate
+  local statistics to continuous 30-day operation.
+- Actual managed Redis billing has not been verified.
+- Redis outage testing verifies connectivity, not queued-job durability.
+- Functional QA excluded frontend browser verification.
+- Regression excluded dedicated real-database authentication, reminder
+  and SMTP integration suites.
+- Cold startup remains slow under constrained CPU.
+- Production capacity and availability are not established.

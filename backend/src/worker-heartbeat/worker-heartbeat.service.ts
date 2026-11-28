@@ -10,11 +10,11 @@ import { randomUUID } from 'node:crypto';
 import { createRedisConfig } from '../config/redis.config.js';
 import { withStartupTimeout } from '../common/startup-timeout.js';
 import { startupFailureDiagnostic } from '../common/startup-failure.js';
-
-const HEARTBEAT_KEY = 'taskforge:worker:heartbeat:v1';
-const HEARTBEAT_INTERVAL_MS = 10_000;
-const HEARTBEAT_TTL_SECONDS = 30;
-const REDIS_STARTUP_TIMEOUT_MS = 5_000;
+import {
+  WORKER_HEARTBEAT_KEY,
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_HEARTBEAT_TTL_SECONDS,
+} from './worker-heartbeat.constants.js';
 
 @Injectable()
 export class WorkerHeartbeatService
@@ -24,6 +24,7 @@ export class WorkerHeartbeatService
   private readonly redis: Redis;
   private readonly instanceId = randomUUID();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private pending: Promise<void> | undefined;
   private stopped = false;
 
   constructor(config: ConfigService) {
@@ -32,15 +33,15 @@ export class WorkerHeartbeatService
       lazyConnect: true,
       connectTimeout: 1000,
       commandTimeout: 1000,
-      maxRetriesPerRequest: 1,
+      maxRetriesPerRequest: 0,
       enableOfflineQueue: false,
+      autoResendUnfulfilledCommands: false,
       retryStrategy: (times: number) => Math.min(times * 500, 2000),
     });
 
     this.redis.on('error', (error: Error) => {
       this.logger.warn({
         event: 'redis.worker_heartbeat.connection_error',
-        message: 'Worker heartbeat Redis connection error',
         ...startupFailureDiagnostic(error),
       });
     });
@@ -51,23 +52,26 @@ export class WorkerHeartbeatService
       await withStartupTimeout(
         'Worker heartbeat Redis connection',
         this.redis.connect(),
-        REDIS_STARTUP_TIMEOUT_MS,
+        5000,
       );
     } catch (error) {
       this.logger.warn({
         event: 'redis.worker_heartbeat.startup_unavailable',
-        message: 'Worker heartbeat Redis unavailable during startup',
         ...startupFailureDiagnostic(error),
       });
     }
 
+    if (this.stopped) return;
+
     await this.publishHeartbeat();
+
+    if (this.stopped) return;
 
     this.timer = setInterval(() => {
       void this.publishHeartbeat();
-    }, HEARTBEAT_INTERVAL_MS);
+    }, WORKER_HEARTBEAT_INTERVAL_MS);
 
-    this.timer.unref?.();
+    this.timer.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -79,43 +83,68 @@ export class WorkerHeartbeatService
     }
 
     try {
-      if (this.redis.status === 'ready') {
-        const current = await this.redis.get(HEARTBEAT_KEY);
+      if (this.pending) {
+        await withStartupTimeout(
+          'Worker heartbeat drain',
+          this.pending,
+          2000,
+        );
+      }
 
-        // Do not delete a newer worker instance's heartbeat.
-        if (current === this.instanceId) {
-          await this.redis.del(HEARTBEAT_KEY);
-        }
+      if (this.redis.status === 'ready') {
+        await withStartupTimeout(
+          'Worker heartbeat cleanup',
+          this.redis.eval(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            1,
+            WORKER_HEARTBEAT_KEY,
+            this.instanceId,
+          ),
+          2000,
+        );
       }
     } catch (error) {
-      this.logger.warn(
-        `Could not clear worker heartbeat during shutdown: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-      );
+      this.logger.warn({
+        event: 'redis.worker_heartbeat.cleanup_failed',
+        ...startupFailureDiagnostic(error),
+      });
     } finally {
       this.redis.disconnect();
     }
   }
 
   private async publishHeartbeat(): Promise<void> {
-    if (this.stopped || this.redis.status !== 'ready') {
+    if (
+      this.stopped ||
+      this.pending ||
+      this.redis.status !== 'ready'
+    ) {
       return;
     }
 
+    const publication = this.writeHeartbeat();
+    this.pending = publication;
+
+    try {
+      await publication;
+    } finally {
+      this.pending = undefined;
+    }
+  }
+
+  private async writeHeartbeat(): Promise<void> {
     try {
       await this.redis.set(
-        HEARTBEAT_KEY,
+        WORKER_HEARTBEAT_KEY,
         this.instanceId,
         'EX',
-        HEARTBEAT_TTL_SECONDS,
+        WORKER_HEARTBEAT_TTL_SECONDS,
       );
     } catch (error) {
-      this.logger.warn(
-        `Worker heartbeat publication failed: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-      );
+      this.logger.warn({
+        event: 'redis.worker_heartbeat.publish_failed',
+        ...startupFailureDiagnostic(error),
+      });
     }
   }
 }

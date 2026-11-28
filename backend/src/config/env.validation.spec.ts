@@ -151,6 +151,20 @@ describe('validateEnv', () => {
     },
   );
 
+  it.each([
+    ['DATABASE_CONNECTION_LIMIT', '0'],
+    ['DATABASE_POOL_TIMEOUT_SECONDS', '61'],
+    ['WORKER_CONCURRENCY', '5'],
+    ['WORKER_DRAIN_DELAY_SECONDS', '0'],
+    ['WORKER_DRAIN_DELAY_SECONDS', '181'],
+    ['OUTBOX_POLL_INTERVAL_MS', '999'],
+    ['REMINDER_SCAN_INTERVAL_MS', '59999'],
+  ])('should reject invalid runtime tuning %s=%s', (key, value) => {
+    expect(() =>
+      validateEnv({ ...validConfig, [key]: value }),
+    ).toThrow(new RegExp(`${key} must be an integer`));
+  });
+
   it('should reject an unsupported NODE_ENV', () => {
     expect(() =>
       validateEnv({

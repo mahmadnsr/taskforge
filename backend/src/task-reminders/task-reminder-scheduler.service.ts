@@ -13,19 +13,21 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QueuesService } from '../queues/queues.service.js';
+import { runtimeTuning } from '../config/runtime-tuning.js';
 
 @Injectable()
 export class TaskReminderSchedulerService
   implements OnModuleInit, OnModuleDestroy
 {
   private readonly logger = new Logger(TaskReminderSchedulerService.name);
-  private readonly scanIntervalMs = 5 * 60 * 1000;
+  private readonly scanIntervalMs = runtimeTuning.reminderScanIntervalMs;
   private readonly enqueueClaimTimeoutMs = 10 * 60 * 1000;
   private readonly processingClaimTimeoutMs = 15 * 60 * 1000;
   private readonly batchSize = 250;
 
   private timer?: NodeJS.Timeout;
   private running = false;
+  private stopped = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -45,10 +47,13 @@ export class TaskReminderSchedulerService
       this.logger.error('Initial reminder scan failed', error);
     });
 
-    this.logger.log('Deadline reminder scheduler started; interval=5m');
+    this.logger.log(
+      `Deadline reminder scheduler started; interval=${this.scanIntervalMs}ms`,
+    );
   }
 
   onModuleDestroy() {
+    this.stopped = true;
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = undefined;
@@ -56,7 +61,7 @@ export class TaskReminderSchedulerService
   }
 
   async scan(now = new Date()): Promise<void> {
-    if (this.running) {
+    if (this.running || this.stopped) {
       return;
     }
 
@@ -99,7 +104,7 @@ export class TaskReminderSchedulerService
 
     let lastId: string | undefined;
 
-    while (true) {
+    while (!this.stopped) {
       const reminders = await this.prisma.taskReminder.findMany({
         where: {
           ...(lastId ? { id: { gt: lastId } } : {}),
@@ -216,7 +221,7 @@ export class TaskReminderSchedulerService
     let lastId: string | undefined;
 
     try {
-      while (true) {
+      while (!this.stopped) {
         const reminders = await this.prisma.taskReminder.findMany({
           where: {
             ...(lastId ? { id: { gt: lastId } } : {}),
@@ -268,16 +273,30 @@ private async scanWindow(
     offsetMs: number,
   ): Promise<void> {
     const target = new Date(now.getTime() + offsetMs);
-    const windowMs = 5 * 60 * 1000;
+    const windowMs = Math.max(5 * 60 * 1000, this.scanIntervalMs);
+
+    const recoveryWindowMs =
+      process.env.TASKFORGE_COMBINED === 'true'
+        ? type === TaskReminderType.DUE_24_HOURS
+          ? 2 * 60 * 60 * 1000
+          : 60 * 60 * 1000
+        : windowMs;
+
+    const earliestDueDate = new Date(
+      Math.max(
+        now.getTime() + 1,
+        target.getTime() - Math.max(windowMs, recoveryWindowMs),
+      ),
+    );
     let lastId: string | undefined;
 
-    while (true) {
+    while (!this.stopped) {
       const tasks = await this.prisma.task.findMany({
         where: {
           ...(lastId ? { id: { gt: lastId } } : {}),
           deletedAt: null,
           dueDate: {
-            gte: new Date(target.getTime() - windowMs),
+            gte: earliestDueDate,
             lte: new Date(target.getTime() + windowMs),
           },
           assigneeId: { not: null },
@@ -310,6 +329,7 @@ private async scanWindow(
       });
 
       for (const task of tasks) {
+        if (this.stopped) break;
         if (
           !task.dueDate ||
           !task.assigneeId ||
@@ -360,7 +380,13 @@ private async scanWindow(
     const recipientId = task.assigneeId;
     const email = task.assignee?.orgMember.user.email;
 
-    if (!dueDate || !recipientId || !email) {
+    if (
+      this.stopped ||
+      !dueDate ||
+      dueDate.getTime() <= now.getTime() ||
+      !recipientId ||
+      !email
+    ) {
       return;
     }
 
@@ -422,10 +448,7 @@ private async scanWindow(
             recipientId,
             taskId: task.id,
             type: NotificationType.TASK_DEADLINE_REMINDER,
-            message:
-              type === TaskReminderType.DUE_24_HOURS
-                ? `Task "${current.title}" is due in about 24 hours.`
-                : `Task "${current.title}" is due in about 1 hour.`,
+            message: `Task "${current.title}" is due at ${dueDate.toISOString()}.`,
           },
         });
 
@@ -568,10 +591,7 @@ private async scanWindow(
     try {
       await this.queues.enqueueEmail({
         to: email,
-        subject:
-          type === TaskReminderType.DUE_24_HOURS
-            ? `Task due in 24 hours: ${task.title}`
-            : `Task due in 1 hour: ${task.title}`,
+        subject: `Upcoming task deadline: ${task.title}`,
         text: `Hello ${task.assignee?.orgMember.user.name ?? ''},\n\nYour task "${task.title}" is due at ${dueDate.toISOString()}.\n\nPlease open TaskForge to review it.`,
         idempotencyKey: `deadline-${reminder.id}`,
         reminderId: reminder.id,

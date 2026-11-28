@@ -94,6 +94,42 @@ describe('TaskReminderSchedulerService', () => {
     );
   });
 
+  it('recovers missed reminder windows in combined mode', async () => {
+    vi.stubEnv('TASKFORGE_COMBINED', 'true');
+
+    try {
+      const now = new Date('2026-10-25T12:00:00.000Z');
+
+      await service.scan(now);
+
+      const firstQuery = prisma.task.findMany.mock.calls[0][0];
+      const secondQuery = prisma.task.findMany.mock.calls[1][0];
+
+      expect(firstQuery.where.dueDate.gte).toEqual(
+        new Date('2026-10-26T10:00:00.000Z'),
+      );
+
+      expect(secondQuery.where.dueDate.gte.getTime()).toBe(
+        now.getTime() + 1,
+      );
+
+      expect(firstQuery.where.deletedAt).toBeNull();
+      expect(secondQuery.where.deletedAt).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('does not start new reminder scans after shutdown', async () => {
+    service.onModuleDestroy();
+
+    await service.scan();
+
+    expect(prisma.task.findMany).not.toHaveBeenCalled();
+    expect(prisma.taskReminder.findMany).not.toHaveBeenCalled();
+    expect(queues.enqueueEmail).not.toHaveBeenCalled();
+  });
+
   it('does not start another scan while one is already running', async () => {
     let releaseFirstQuery: (() => void) | undefined;
 

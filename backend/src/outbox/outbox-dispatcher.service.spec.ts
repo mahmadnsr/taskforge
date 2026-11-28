@@ -295,3 +295,30 @@ describe('OutboxDispatcherService', () => {
     expect(service['stopped']).toBe(true);
   });
 });
+
+describe('outbox shutdown deadline', () => {
+  it('fails shutdown within the deadline when publication hangs', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { service, tx } = setup();
+
+      tx.$queryRaw.mockReturnValueOnce(
+        new Promise(() => undefined),
+      );
+
+      void service.dispatchBatch();
+
+      const shutdown = service.onModuleDestroy();
+
+      const assertion = expect(shutdown).rejects.toThrow(
+        'Outbox dispatcher shutdown deadline exceeded',
+      );
+
+      await vi.advanceTimersByTimeAsync(5000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { Job } from 'bullmq';
 import { TaskReminderStatus, TaskStatus } from '@prisma/client';
 import { EmailService } from '../email/email.service.js';
@@ -41,7 +41,14 @@ describe('QueuesProcessor', () => {
     };
   };
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-27T11:00:00.000Z'));
+
     emailService = {
       send: vi.fn().mockResolvedValue(undefined),
     };
@@ -736,6 +743,50 @@ describe('QueuesProcessor', () => {
     );
 
     errorLog.mockRestore();
+  });
+
+  it.each([
+    '2026-10-27T10:59:59.999Z',
+    '2026-10-27T11:00:00.000Z',
+  ])('skips a reminder whose deadline is %s', async (deadline) => {
+    const dueDate = new Date(deadline);
+
+    mockReminderFlow({
+      dueDate,
+      task: {
+        ...createReminder().task,
+        dueDate,
+      },
+    });
+
+    await processor.process({
+      id: 'expired-reminder',
+      name: 'send-email',
+      data: {
+        to: 'user@example.com',
+        subject: 'Task reminder',
+        text: 'Your task is due soon',
+        idempotencyKey: 'deadline-reminder-1',
+        reminderId: 'reminder-1',
+      },
+    } as Job);
+
+    expect(emailService.send).not.toHaveBeenCalled();
+
+    expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'reminder-1',
+          status: TaskReminderStatus.PROCESSING,
+          emailSentAt: null,
+        }),
+        data: expect.objectContaining({
+          status: TaskReminderStatus.SKIPPED,
+          emailProcessingAt: null,
+        }),
+      }),
+    );
   });
 
   it('rejects unknown job types', async () => {

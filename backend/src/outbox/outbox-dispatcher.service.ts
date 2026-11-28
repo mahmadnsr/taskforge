@@ -6,6 +6,7 @@ import {
   QueuesService,
   TaskEventPayload,
 } from '../queues/queues.service.js';
+import { runtimeTuning } from '../config/runtime-tuning.js';
 
 interface ClaimedOutboxEvent {
   id: string;
@@ -14,7 +15,7 @@ interface ClaimedOutboxEvent {
   attempts: number;
 }
 
-const POLL_INTERVAL_MS = 1_000;
+const ACTIVE_POLL_INTERVAL_MS = 250;
 const BATCH_SIZE = 25;
 const MAX_ATTEMPTS = 10;
 const LOCK_TIMEOUT_MS = 60_000;
@@ -37,12 +38,7 @@ export class OutboxDispatcherService
   ) {}
 
   onModuleInit(): void {
-    this.timer = setInterval(() => {
-      void this.dispatchBatch();
-    }, POLL_INTERVAL_MS);
-
-    this.timer.unref();
-    void this.dispatchBatch();
+    this.schedulePoll(0);
     this.logger.log({ event: 'outbox.dispatcher.started', message: 'Outbox dispatcher started' });
   }
 
@@ -50,20 +46,31 @@ export class OutboxDispatcherService
     this.stopped = true;
 
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = undefined;
     }
 
-    while (this.running) {
+    const deadline = Date.now() + 5_000;
+
+    while (this.running && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    if (this.running) {
+      this.logger.warn({
+        event: 'outbox.dispatcher.shutdown_timed_out',
+        message: 'Outbox shutdown deadline exceeded; stale-lock recovery will retry unfinished events',
+      });
+
+      throw new Error('Outbox dispatcher shutdown deadline exceeded');
     }
 
     this.logger.log({ event: 'outbox.dispatcher.stopped', message: 'Outbox dispatcher stopped' });
   }
 
-  async dispatchBatch(): Promise<void> {
+  async dispatchBatch(): Promise<number> {
     if (this.running || this.stopped) {
-      return;
+      return 0;
     }
 
     this.running = true;
@@ -110,6 +117,26 @@ export class OutboxDispatcherService
 
       this.running = false;
     }
+
+    return processedCount;
+  }
+
+  private schedulePoll(delayMs: number): void {
+    if (this.stopped) return;
+
+    this.timer = setTimeout(() => {
+      void this.poll();
+    }, delayMs);
+    this.timer.unref();
+  }
+
+  private async poll(): Promise<void> {
+    const processedCount = await this.dispatchBatch();
+    this.schedulePoll(
+      processedCount > 0
+        ? ACTIVE_POLL_INTERVAL_MS
+        : runtimeTuning.outboxPollIntervalMs,
+    );
   }
 
   private async claimBatch(): Promise<ClaimedOutboxEvent[]> {
