@@ -5,14 +5,27 @@ import { securityHeaders } from './config/security-headers.js';
 import { AppModule } from './app.module.js';
 import express from 'express';
 import { StructuredLogger } from './observability/structured-logger.service.js';
+import type { INestApplication } from '@nestjs/common';
+import { terminateAfterStartupFailure } from './common/startup-failure.js';
 
 const logger = new StructuredLogger('api');
+let application: INestApplication | undefined;
 
 async function bootstrap() {
+  logger.log({
+    event: 'api.startup.started',
+    message: 'Application startup started',
+  });
+
   const app = await NestFactory.create(AppModule, {
     bodyParser: false,
-    bufferLogs: true,
     logger,
+  });
+  application = app;
+
+  logger.log({
+    event: 'api.startup.container_created',
+    message: 'Application container created',
   });
 
   // Limit incoming request body size to 1 MB.
@@ -54,14 +67,26 @@ async function bootstrap() {
 
   app.useGlobalPipes(new SafeValidationPipe({ whitelist: true }));
 
-  await app.listen(process.env.PORT ?? 3000);
+  const port = config.get<number>('PORT', 3000);
+  const host = '0.0.0.0';
+
+  logger.log({
+    event: 'api.startup.listening',
+    message: 'Initializing HTTP listener',
+    host,
+    port,
+  });
+
+  await app.listen(port, host);
+
+  logger.log({
+    event: 'api.startup.ready',
+    message: 'HTTP listener is open',
+    host,
+    port,
+  });
 }
 
-bootstrap().catch((error: unknown) => {
-  logger.fatal({
-    event: 'api.startup.failed',
-    message: 'Application failed to start',
-    ...(process.env.NODE_ENV === 'production' ? {} : { error }),
-  });
-  process.exitCode = 1;
-});
+void bootstrap().catch((error: unknown) =>
+  terminateAfterStartupFailure({ app: application, error, logger }),
+);

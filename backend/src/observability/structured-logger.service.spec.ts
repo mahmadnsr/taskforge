@@ -79,6 +79,21 @@ describe('StructuredLogger', () => {
     expect(serialized).not.toContain('other-secret');
   });
 
+  it('redacts TLS Redis connection strings', () => {
+    const serialized = JSON.stringify(
+      observabilitySanitizeForTest(
+        new Error(
+          'connection failed: rediss://default:redis-secret@cache.example:6379',
+        ),
+      ),
+    );
+
+    expect(serialized).not.toContain('redis-secret');
+    expect(serialized).not.toContain('cache.example');
+    expect(serialized).not.toContain('rediss://');
+    expect(serialized).toContain('[REDACTED_CONNECTION_STRING]');
+  });
+
   it('redacts GraphQL variables embedded in otherwise unstructured text', () => {
     const serialized = JSON.stringify(
       observabilitySanitizeForTest(

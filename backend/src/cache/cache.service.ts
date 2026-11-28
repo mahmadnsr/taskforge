@@ -7,6 +7,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { createRedisConfig } from '../config/redis.config.js';
+import { withStartupTimeout } from '../common/startup-timeout.js';
+import { startupFailureDiagnostic } from '../common/startup-failure.js';
+
+const REDIS_STARTUP_TIMEOUT_MS = 5_000;
 
 @Injectable()
 export class CacheService implements OnModuleInit, OnModuleDestroy {
@@ -25,7 +29,11 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.redis.on('error', (error: Error) => {
-      this.logger.warn(`Redis connection error: ${error.message}`);
+      this.logger.warn({
+        event: 'redis.cache.connection_error',
+        message: 'Redis cache connection error',
+        ...startupFailureDiagnostic(error),
+      });
     });
 
     this.redis.on('ready', () => {
@@ -35,13 +43,17 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     try {
-      await this.redis.connect();
-    } catch (error) {
-      this.logger.warn(
-        `Redis cache unavailable; database fallback will be used: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
+      await withStartupTimeout(
+        'Redis cache connection',
+        this.redis.connect(),
+        REDIS_STARTUP_TIMEOUT_MS,
       );
+    } catch (error) {
+      this.logger.warn({
+        event: 'redis.cache.startup_unavailable',
+        message: 'Redis cache unavailable during startup; readiness remains unavailable',
+        ...startupFailureDiagnostic(error),
+      });
     }
   }
 
