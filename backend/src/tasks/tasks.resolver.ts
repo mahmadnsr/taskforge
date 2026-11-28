@@ -15,6 +15,7 @@ import { AddChecklistItemInput, ChecklistItemInput, ChecklistTaskInput, ReorderC
 import { TaskChecklist, TaskChecklistItem } from './entities/task-checklist.entity.js';
 import { TaskActivityInput } from './dto/task-activity.input.js';
 import { TaskActivityPage } from './entities/task-activity.entity.js';
+import { UUID_ARGUMENT_PIPE } from '../common/validation/input-validation.js';
 
 @Resolver(() => Task)
 @UseGuards(JwtAuthGuard)
@@ -72,8 +73,8 @@ export class TasksResolver {
   @Query(() => [Task])
   subtasks(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('parentId', { type: () => ID }) parentId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('parentId', { type: () => ID }, UUID_ARGUMENT_PIPE) parentId: string,
   ) {
     return this.service.listSubtasks(user.id, organizationId, parentId);
   }
@@ -96,8 +97,8 @@ export class TasksResolver {
   @Mutation(() => Boolean)
   deleteSubtask(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('subtaskId', { type: () => ID }) subtaskId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('subtaskId', { type: () => ID }, UUID_ARGUMENT_PIPE) subtaskId: string,
   ) {
     return this.service.deleteSubtask(user.id, organizationId, subtaskId);
   }
@@ -129,8 +130,8 @@ export class TasksResolver {
   @Mutation(() => Boolean)
 deleteTask(
   @CurrentUser() user: { id: string },
-  @Args('organizationId', { type: () => ID }) organizationId: string,
-  @Args('taskId', { type: () => ID }) taskId: string,
+  @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+  @Args('taskId', { type: () => ID }, UUID_ARGUMENT_PIPE) taskId: string,
 ) {
   return this.service.deleteTask(user.id, organizationId, taskId);
 }
@@ -138,8 +139,8 @@ deleteTask(
   @Query(() => Task)
   task(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('taskId', { type: () => ID }) taskId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('taskId', { type: () => ID }, UUID_ARGUMENT_PIPE) taskId: string,
   ) {
     return this.service.get(user.id, organizationId, taskId);
   }
@@ -147,8 +148,8 @@ deleteTask(
   @Query(() => PaginatedTasks)
   searchProjectTasks(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('projectId', { type: () => ID }) projectId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('projectId', { type: () => ID }, UUID_ARGUMENT_PIPE) projectId: string,
     @Args('filters', { type: () => TaskQueryInput, nullable: true })
     filters?: TaskQueryInput,
   ) {
@@ -163,8 +164,8 @@ deleteTask(
   @Query(() => [Task])
   projectTasks(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('projectId', { type: () => ID }) projectId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('projectId', { type: () => ID }, UUID_ARGUMENT_PIPE) projectId: string,
   ) {
     return this.service.listByProject(user.id, organizationId, projectId);
   }

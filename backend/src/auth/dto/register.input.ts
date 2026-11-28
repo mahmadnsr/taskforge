@@ -1,30 +1,43 @@
 import { Field, InputType } from '@nestjs/graphql';
 import {
   IsEmail,
-  IsNotEmpty,
+  IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import {
+  HasNoControlCharacters,
+  IsNotBlank,
+  IsUtf8ByteLength,
+} from '../../common/validation/input-validation.js';
 
 @InputType()
 export class RegisterInput {
   @Field()
-  @IsNotEmpty()
-  @MaxLength(100)
+  @IsString()
+  @IsNotBlank()
+  @Matches(/^[\p{L}\p{M}]+(?: +[\p{L}\p{M}]+)*$/u)
+  @MaxLength(60)
   name!: string;
 
   @Field()
   @IsEmail()
   @MaxLength(254)
+  @HasNoControlCharacters()
   email!: string;
 
   @Field()
+  @IsString()
   @MinLength(8)
-  @MaxLength(72)
+  @IsUtf8ByteLength(8, 72)
+  @HasNoControlCharacters()
   password!: string;
 
   @Field()
-  @IsNotEmpty()
+  @IsString()
+  @IsNotBlank()
+  @HasNoControlCharacters()
   @MaxLength(100)
   organizationName!: string;
 }

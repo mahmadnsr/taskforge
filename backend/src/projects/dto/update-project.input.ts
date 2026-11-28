@@ -1,11 +1,11 @@
 import { Field, ID, InputType } from '@nestjs/graphql';
 import {
-  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { HasNoControlCharacters, IsNotBlank } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class UpdateProjectInput {
@@ -20,13 +20,15 @@ export class UpdateProjectInput {
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
+  @IsNotBlank()
+  @HasNoControlCharacters()
   @MaxLength(100)
   name?: string;
 
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
+  @HasNoControlCharacters(true)
   @MaxLength(1000)
   description?: string;
 }

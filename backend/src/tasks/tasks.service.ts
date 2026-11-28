@@ -25,6 +25,7 @@ import { PaginatedTasks } from './entities/paginated-tasks.entity.js';
 import { TaskChecklist } from './entities/task-checklist.entity.js';
 import { TaskActivityInput } from './dto/task-activity.input.js';
 import { TaskActivityPage } from './entities/task-activity.entity.js';
+import { containsUnsupportedControlCharacters, CURSOR_MAX_LENGTH, PAGINATION_OFFSET_MAX } from '../common/validation/input-validation.js';
 
 @Injectable()
 export class TasksService {
@@ -52,10 +53,15 @@ export class TasksService {
     let cursor: { createdAt: string; id: string } | null = null;
     if (input.after) {
       try {
-        const value: unknown = JSON.parse(Buffer.from(input.after, 'base64url').toString('utf8'));
+        if (input.after.length > CURSOR_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(input.after)) throw new Error('Invalid cursor');
+        const decoded = Buffer.from(input.after, 'base64url');
+        if (decoded.toString('base64url') !== input.after) throw new Error('Invalid cursor');
+        const value: unknown = JSON.parse(decoded.toString('utf8'));
         if (!value || typeof value !== 'object' || !('createdAt' in value) || !('id' in value) ||
           typeof value.createdAt !== 'string' || Number.isNaN(Date.parse(value.createdAt)) ||
-          typeof value.id !== 'string' || !value.id) throw new Error('Invalid cursor');
+          typeof value.id !== 'string' || !value.id.trim() || value.id !== value.id.trim()) throw new Error('Invalid cursor');
+        const date = new Date(value.createdAt);
+        if (!Number.isFinite(date.getTime()) || date.toISOString() !== value.createdAt) throw new Error('Invalid cursor');
         cursor = { createdAt: value.createdAt, id: value.id };
       } catch { throw new BadRequestException('Invalid activity cursor'); }
     }
@@ -98,7 +104,7 @@ export class TasksService {
 
   private validateChecklistContent(content: string) {
     const clean = content?.trim();
-    if (!clean || clean.length > 500) throw new BadRequestException('Checklist content must be 1 to 500 characters');
+    if (!clean || clean.length > 500 || containsUnsupportedControlCharacters(clean)) throw new BadRequestException('Checklist content must be 1 to 500 characters');
     return clean;
   }
 
@@ -334,6 +340,14 @@ export class TasksService {
     if (!input.title.trim()) {
       throw new BadRequestException('Task title cannot be empty');
     }
+    if (input.title.length > 200 || containsUnsupportedControlCharacters(input.title)) {
+      throw new BadRequestException('Task title must be 1 to 200 valid characters');
+    }
+
+    if (input.description !== undefined && input.description !== null &&
+      (input.description.length > 5000 || containsUnsupportedControlCharacters(input.description, true))) {
+      throw new BadRequestException('Task description must be 5000 valid characters or fewer');
+    }
 
     if (input.dueDate && Number.isNaN(input.dueDate.getTime())) {
       throw new BadRequestException('Invalid due date');
@@ -465,6 +479,15 @@ export class TasksService {
 
     if (input.title !== undefined && !input.title.trim()) {
       throw new BadRequestException('Task title cannot be empty');
+    }
+    if (input.title !== undefined &&
+      (input.title.length > 200 || containsUnsupportedControlCharacters(input.title))) {
+      throw new BadRequestException('Task title must be 1 to 200 valid characters');
+    }
+
+    if (input.description !== undefined && input.description !== null &&
+      (input.description.length > 5000 || containsUnsupportedControlCharacters(input.description, true))) {
+      throw new BadRequestException('Task description must be 5000 valid characters or fewer');
     }
 
     if (
@@ -886,6 +909,9 @@ export class TasksService {
     if (!Number.isInteger(offset) || offset < 0) {
       throw new BadRequestException('Offset must be a non-negative integer');
     }
+    if (offset > PAGINATION_OFFSET_MAX) {
+      throw new BadRequestException('Offset must be an integer between 0 and 1000000');
+    }
 
     const allowedSortFields = Object.values(TaskSortField);
     const allowedDirections = Object.values(SortDirection);
@@ -898,6 +924,10 @@ export class TasksService {
       throw new BadRequestException('Invalid sort direction');
     }
 
+    if (search !== undefined &&
+      (search.length > 100 || containsUnsupportedControlCharacters(search))) {
+      throw new BadRequestException('Search must be 100 valid characters or fewer');
+    }
     const normalizedSearch = search?.trim();
 
     const where = {

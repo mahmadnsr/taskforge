@@ -79,8 +79,12 @@ export const CONSTRAINT_MESSAGES: ReadonlyMap<string, string> = new Map([
   ['isBoolean', 'must be a boolean'],
   ['isArray', 'must be an array'],
   ['arrayMaxSize', 'has too many items'],
+  ['arrayNotEmpty', 'should not be empty'],
   ['min', 'is below the minimum allowed value'],
   ['max', 'exceeds the maximum allowed value'],
+  ['isNotBlank', 'must not be blank'],
+  ['hasNoControlCharacters', 'contains unsupported control characters'],
+  ['isUtf8ByteLength', 'has an invalid UTF eight byte length'],
 ]);
 
 export const VALIDATION_FALLBACK = 'One or more fields are invalid';

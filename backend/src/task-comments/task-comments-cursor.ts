@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { CURSOR_MAX_LENGTH } from '../common/validation/input-validation.js';
 
 interface TaskCommentCursor {
   createdAt: string;
@@ -16,7 +17,7 @@ export function decodeTaskCommentCursor(
 ): TaskCommentCursor {
   try {
     // Reject empty strings and characters outside the Base64URL alphabet.
-    if (!cursor || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
+    if (!cursor || cursor.length > CURSOR_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
       throw new Error('Invalid Base64URL encoding');
     }
 

@@ -17,6 +17,7 @@ import {
   Min,
 } from 'class-validator';
 import { TaskPriority, TaskStatus } from '@prisma/client';
+import { HasNoControlCharacters, PAGINATION_OFFSET_MAX } from '../../common/validation/input-validation.js';
 
 export enum TaskSortField {
   CREATED_AT = 'createdAt',
@@ -53,6 +54,7 @@ export class TaskQueryInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
+  @HasNoControlCharacters()
   @MaxLength(100)
   search?: string;
 
@@ -77,5 +79,6 @@ export class TaskQueryInput {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(PAGINATION_OFFSET_MAX)
   offset?: number = 0;
 }

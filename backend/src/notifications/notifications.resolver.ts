@@ -8,6 +8,7 @@ import { NotificationsPaginationInput } from './dto/notifications-pagination.inp
 import { Notification } from './entities/notification.entity.js';
 import { NotificationsPage } from './entities/notifications-page.entity.js';
 import { NotificationsService } from './notifications.service.js';
+import { UUID_ARGUMENT_PIPE } from '../common/validation/input-validation.js';
 
 @Resolver(() => Notification)
 @UseGuards(JwtAuthGuard)
@@ -27,7 +28,7 @@ export class NotificationsResolver {
   @Query(() => Int, { name: 'unreadNotificationCount' })
   unreadNotificationCount(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => String }) organizationId: string,
+    @Args('organizationId', { type: () => String }, UUID_ARGUMENT_PIPE) organizationId: string,
   ) {
     return this.notificationsService.unreadCount(user.id, organizationId);
   }

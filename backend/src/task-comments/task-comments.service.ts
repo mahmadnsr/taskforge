@@ -14,6 +14,7 @@ import {
   decodeTaskCommentCursor,
   encodeTaskCommentCursor,
 } from './task-comments-cursor.js';
+import { containsUnsupportedControlCharacters } from '../common/validation/input-validation.js';
 
 @Injectable()
 export class TaskCommentsService {
@@ -87,6 +88,9 @@ export class TaskCommentsService {
     if (!content) {
       throw new BadRequestException('Comment content cannot be empty');
     }
+    if (content.length > 5000 || containsUnsupportedControlCharacters(content, true)) {
+      throw new BadRequestException('Comment content must be 1 to 5000 valid characters');
+    }
 
     const membership = await this.getMembership(userId, organizationId);
     const task = await this.getTask(organizationId, taskId);
@@ -143,6 +147,10 @@ export class TaskCommentsService {
 
   async findByTask(userId: string, input: TaskCommentsPaginationInput) {
     const { organizationId, taskId, first, after } = input;
+
+    if (!Number.isInteger(first) || first < 1 || first > 100) {
+      throw new BadRequestException('Page size must be an integer between 1 and 100');
+    }
 
     const membership = await this.getMembership(userId, organizationId);
     const task = await this.getTask(organizationId, taskId);
@@ -282,6 +290,9 @@ export class TaskCommentsService {
 
     if (!content) {
       throw new BadRequestException('Comment content cannot be empty');
+    }
+    if (content.length > 5000 || containsUnsupportedControlCharacters(content, true)) {
+      throw new BadRequestException('Comment content must be 1 to 5000 valid characters');
     }
 
     await this.authorizeCommentModification(

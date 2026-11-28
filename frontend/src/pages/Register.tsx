@@ -11,9 +11,8 @@ import {
 
 const NAME_MAX_LENGTH = 60
 const EMAIL_MAX_LENGTH = 254
-const PASSWORD_MIN_LENGTH = 10
-const PASSWORD_MAX_LENGTH = 128
-const ORGANIZATION_MAX_LENGTH = 150
+const PASSWORD_MIN_LENGTH = 8
+const ORGANIZATION_MAX_LENGTH = 100
 
 type RegisterLocationState = {
   from?: string
@@ -153,7 +152,7 @@ export default function Register() {
               </div>
 
               <Field id="register-email" label="Work email" type="email" value={email} onChange={(value) => { setEmail(value); setFieldErrors((old) => ({ ...old, "register-email": "" })) }} error={fieldErrors["register-email"]} placeholder="you@company.com" autoComplete="email" maxLength={EMAIL_MAX_LENGTH} inputMode="email" required />
-              <Field id="register-password" label="Password" type="password" value={password} onChange={(value) => { setPassword(value); setFieldErrors((old) => ({ ...old, "register-password": "" })) }} error={fieldErrors["register-password"]} placeholder="Create a strong password" autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} required />
+              <Field id="register-password" label="Password" type="password" value={password} onChange={(value) => { setPassword(value); setFieldErrors((old) => ({ ...old, "register-password": "" })) }} error={fieldErrors["register-password"]} placeholder="Create a strong password" autoComplete="new-password" minLength={PASSWORD_MIN_LENGTH} required />
 
               {error && (
                 <p id="register-error" role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-[13px] text-rose-200">
@@ -206,7 +205,7 @@ type FieldProps = {
   type?: string
   autoComplete?: string
   minLength?: number
-  maxLength: number
+  maxLength?: number
   inputMode?: 'text' | 'email'
   required?: boolean
   error?: string

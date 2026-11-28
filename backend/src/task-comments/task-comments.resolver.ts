@@ -8,6 +8,7 @@ import { TaskCommentsPaginationInput } from './dto/task-comments-pagination.inpu
 import { TaskCommentsPage } from './entities/task-comments-page.entity.js';
 import { TaskComment } from './entities/task-comment.entity.js';
 import { TaskCommentsService } from './task-comments.service.js';
+import { UUID_ARGUMENT_PIPE } from '../common/validation/input-validation.js';
 
 @Resolver(() => TaskComment)
 @UseGuards(JwtAuthGuard)
@@ -33,9 +34,9 @@ export class TaskCommentsResolver {
   @Mutation(() => Boolean)
   deleteTaskComment(
     @CurrentUser() user: { id: string },
-    @Args('organizationId', { type: () => ID }) organizationId: string,
-    @Args('taskId', { type: () => ID }) taskId: string,
-    @Args('commentId', { type: () => ID }) commentId: string,
+    @Args('organizationId', { type: () => ID }, UUID_ARGUMENT_PIPE) organizationId: string,
+    @Args('taskId', { type: () => ID }, UUID_ARGUMENT_PIPE) taskId: string,
+    @Args('commentId', { type: () => ID }, UUID_ARGUMENT_PIPE) commentId: string,
   ) {
     return this.service.delete(user.id, organizationId, taskId, commentId);
   }

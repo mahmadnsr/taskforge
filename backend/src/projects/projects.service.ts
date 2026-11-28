@@ -10,6 +10,7 @@ import { CacheService } from '../cache/cache.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateProjectInput } from './dto/create-project.input.js';
 import { UpdateProjectInput } from './dto/update-project.input.js';
+import { containsUnsupportedControlCharacters } from '../common/validation/input-validation.js';
 
 @Injectable()
 export class ProjectsService {
@@ -83,8 +84,19 @@ export class ProjectsService {
     if (!trimmed) {
       throw new BadRequestException('Name cannot be empty');
     }
+    if (trimmed.length > 100 || containsUnsupportedControlCharacters(trimmed)) {
+      throw new BadRequestException('Project name must be 1 to 100 valid characters');
+    }
 
     return trimmed;
+  }
+
+  private cleanDescription(description: string | null | undefined): string | null {
+    if (description == null) return null;
+    if (description.length > 1000 || containsUnsupportedControlCharacters(description, true)) {
+      throw new BadRequestException('Project description must be 1000 valid characters or fewer');
+    }
+    return description.trim() || null;
   }
 
   private async invalidateOrganizationProjects(
@@ -100,7 +112,7 @@ export class ProjectsService {
       data: {
         organizationId: input.organizationId,
         name: this.cleanName(input.name),
-        description: input.description?.trim() || null,
+        description: this.cleanDescription(input.description),
         createdById: userId,
       },
     });
@@ -196,7 +208,7 @@ export class ProjectsService {
     }
 
     if (input.description !== undefined) {
-      data.description = input.description.trim() || null;
+      data.description = this.cleanDescription(input.description);
     }
 
     if (Object.keys(data).length === 0) {

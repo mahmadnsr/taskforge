@@ -1,5 +1,6 @@
 import { Field, ID, InputType } from '@nestjs/graphql';
-import { IsNotEmpty, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsString, IsUUID, MaxLength } from 'class-validator';
+import { HasNoControlCharacters, IsNotBlank } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class UpdateTaskCommentInput {
@@ -17,7 +18,8 @@ export class UpdateTaskCommentInput {
 
   @Field()
   @IsString()
-  @IsNotEmpty()
+  @IsNotBlank()
+  @HasNoControlCharacters(true)
   @MaxLength(5000)
   content!: string;
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { gql } from '@apollo/client'
 import { useMutation } from '@apollo/client/react'
+import { validateInvitationToken } from '../utils/validation'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Logo } from '../components/Logo'
 
@@ -51,8 +52,9 @@ export default function AcceptInvitation() {
 
     const normalizedToken = token.trim()
 
-    if (!normalizedToken || normalizedToken.length > 128) {
-      setTokenError('Paste a valid invitation token (maximum 128 characters).')
+    const tokenResult = validateInvitationToken(normalizedToken)
+    if (!tokenResult.valid) {
+      setTokenError(tokenResult.message)
       return
     }
     setTokenError('')

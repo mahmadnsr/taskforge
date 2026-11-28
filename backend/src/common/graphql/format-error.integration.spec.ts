@@ -17,6 +17,7 @@ import {
   Field,
   GraphQLModule,
   InputType,
+  ID,
   Int,
   Mutation,
   Query,
@@ -29,6 +30,7 @@ import { GraphQLError } from 'graphql';
 import { formatGraphQLError } from './format-error.js';
 import { RegisterInput } from '../../auth/dto/register.input.js';
 import { SafeValidationPipe } from './safe-validation.js';
+import { UUID_ARGUMENT_PIPE } from '../validation/input-validation.js';
 
 /**
  * These tests start a real Nest + Apollo server (no database needed) and read
@@ -114,6 +116,10 @@ class ProbeResolver {
   }
   @Query(() => String) withInt(@Args('x', { type: () => Int }) x: number) {
     return String(x);
+  }
+  @Query(() => String)
+  withUuid(@Args('id', { type: () => ID }, UUID_ARGUMENT_PIPE) id: string) {
+    return id;
   }
   @Mutation(() => String)
   leakyRegister(
@@ -298,6 +304,17 @@ describe('production responses from a real Nest + Apollo server', () => {
     expectClean(raw);
   });
 
+  it('direct resolver ID arguments cannot bypass UUID validation', async () => {
+    const { error, raw } = await send(
+      server,
+      'query($id: ID!) { withUuid(id: $id) }',
+      { id: 'SECRET-not-a-uuid' },
+    );
+    expect(error.extensions.code).toBe('BAD_REQUEST');
+    expect(raw).not.toContain('SECRET-not-a-uuid');
+    expectClean(raw);
+  });
+
   it('ValidationPipe on a real DTO: field messages only, submitted secrets are not echoed', async () => {
     const { error, raw } = await send(
       server,
@@ -359,8 +376,10 @@ describe('production responses from a real Nest + Apollo server', () => {
       },
     );
     expect(error.extensions.validationErrors).toEqual([
-      'name should not be empty',
+      'name has an invalid format',
+      'name must not be blank',
       'email must be an email',
+      'password has an invalid UTF eight byte length',
       'password is too short',
     ]);
   });

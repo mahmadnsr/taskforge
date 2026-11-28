@@ -1,11 +1,13 @@
 import { Field, InputType } from '@nestjs/graphql';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsString, MaxLength } from 'class-validator';
+import { HasNoControlCharacters, IsNotBlank } from '../../common/validation/input-validation.js';
 
 @InputType()
 export class AcceptInvitationInput {
   @Field()
   @IsString()
-  @IsNotEmpty()
+  @IsNotBlank()
+  @HasNoControlCharacters()
   @MaxLength(128)
   token!: string;
 }

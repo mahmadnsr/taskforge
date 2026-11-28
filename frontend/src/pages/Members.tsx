@@ -3,6 +3,7 @@ import { gql } from '@apollo/client'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { validateEmail } from '../utils/validation'
 import './workspace-pages.css'
 import './Members.css'
 
@@ -293,12 +294,9 @@ export default function Members() {
 
     const email = inviteEmail.trim().toLowerCase()
 
-    if (
-      !email ||
-      email.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
-      setInviteEmailError('Enter a valid email address (maximum 254 characters).')
+    const emailResult = validateEmail(email)
+    if (!emailResult.valid) {
+      setInviteEmailError(emailResult.message)
       return
     }
 
@@ -659,6 +657,7 @@ export default function Members() {
                 <input
                   id="member-search"
                   type="search"
+                  maxLength={100}
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
                   placeholder="Search by name or email..."
