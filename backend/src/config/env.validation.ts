@@ -183,6 +183,27 @@ export function validateEnv(config: Record<string, unknown>) {
     errors.push('REDIS_TLS must be either true or false');
   }
 
+  for (const [key, minimum, maximum] of [
+    ['DATABASE_CONNECTION_LIMIT', 1, 10],
+    ['DATABASE_POOL_TIMEOUT_SECONDS', 1, 60],
+    ['WORKER_CONCURRENCY', 1, 4],
+    ['WORKER_DRAIN_DELAY_SECONDS', 1, 180],
+    ['OUTBOX_POLL_INTERVAL_MS', 1_000, 60_000],
+    ['REMINDER_SCAN_INTERVAL_MS', 60_000, 3_600_000],
+  ] as const) {
+    const raw = config[key];
+    if (
+      raw !== undefined &&
+      ((typeof raw !== 'string' && typeof raw !== 'number') ||
+        String(raw).trim() === '' ||
+        !Number.isInteger(Number(raw)) ||
+        Number(raw) < minimum ||
+        Number(raw) > maximum)
+    ) {
+      errors.push(`${key} must be an integer between ${minimum} and ${maximum}`);
+    }
+  }
+
   // Trusted proxy — only set when running behind a trusted reverse proxy.
   // Accepts: loopback, 127.0.0.1, ::ffff:127.0.0.1, or a comma-separated
   // list of IP addresses/CIDR ranges. Never wildcard ('*') or 'true'

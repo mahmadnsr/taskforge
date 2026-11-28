@@ -9,9 +9,9 @@ is for local verification, not a production template.
 
 Deploy the static frontend behind an HTTPS-capable web server or CDN. Route API,
 GraphQL, SSE, health, and protected metrics traffic to the Nest API. Run the
-worker as a separate long-lived process from the same backend artifact. Both API
-and worker need PostgreSQL and Redis connectivity; the worker also sends email
-through SMTP.
+worker either separately or through the optional combined supervisor.
+Both processes require PostgreSQL and Redis connectivity.
+Email delivery currently uses SMTP.
 
 PostgreSQL is authoritative. Redis carries BullMQ jobs, cache state, and worker
 heartbeats. Losing Redis can delay work, but business records and the
@@ -91,6 +91,61 @@ availability reduce delayed-job loss, but recovery must still reconcile the
 PostgreSQL outbox. Configure SMTP with a verified sender and monitor rejected or
 uncertain delivery outcomes; the worker intentionally avoids blind retries when
 provider acceptance is ambiguous.
+
+## Resource-constrained combined deployment
+
+Separate API and worker processes remain supported and are preferred for
+independent scaling and failure isolation.
+
+Build the backend and run `pnpm run start:combined` to start both processes
+under one supervisor.
+
+An unexpected child exit terminates the remaining child and causes the
+supervisor to exit unsuccessfully. Configure automatic instance recovery
+through the hosting platform.
+
+The supervisor allows up to 10 seconds for shutdown before forced
+termination. Allow at least 15 seconds of container termination grace time.
+
+### Runtime tuning
+
+| Variable | Standalone default | Combined default | Range |
+| --- | --- | --- | --- |
+| DATABASE_CONNECTION_LIMIT | Prisma default | 1 per process | 1-10 |
+| DATABASE_POOL_TIMEOUT_SECONDS | Prisma default | 10 | 1-60 |
+| WORKER_CONCURRENCY | 1 | 1 | 1-4 |
+| WORKER_DRAIN_DELAY_SECONDS | 5 | 180 | 1-180 |
+| OUTBOX_POLL_INTERVAL_MS | 1000 | 15000 | 1000-60000 |
+| REMINDER_SCAN_INTERVAL_MS | 300000 | 300000 | 60000-3600000 |
+
+Supply these settings through the process environment before startup.
+Explicit PostgreSQL URL pool parameters take precedence.
+Combined mode is enabled automatically by the supervisor.
+
+Worker heartbeat interval is 60 seconds with a 150-second expiration.
+Stalled-job checks run every 60 seconds in combined mode and every
+30 seconds in standalone mode.
+
+### Free-tier limitations
+
+- Sleeping instances cannot provide continuous background processing.
+- Reminder recovery windows are bounded; extended downtime can miss reminders.
+- Expired reminders are skipped.
+- Local Redis command estimates are not provider billing guarantees.
+- Verify managed Redis compatibility and email transport availability.
+- Do not use artificial keep-alive traffic to bypass hosting restrictions.
+- Combined mode couples API and worker scaling and failure domains.
+
+See [performance](performance.md) for measured local benchmarks.
+
+### Rollback
+
+Restore the previous verified compatible artifact and API startup command.
+Restore the separately hosted worker where available.
+Without a worker, background processing remains unavailable.
+
+Verify database readiness, Redis connectivity and pending outbox work.
+Do not reset databases or delete queues during rollback.
 
 ## Health and monitoring
 

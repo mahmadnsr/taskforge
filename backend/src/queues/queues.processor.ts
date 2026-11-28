@@ -9,8 +9,13 @@ import {
   TestJobPayload,
   TaskEventPayload,
 } from './queues.service.js';
+import { runtimeTuning } from '../config/runtime-tuning.js';
 
-@Processor('taskforge')
+@Processor('taskforge', {
+  concurrency: runtimeTuning.workerConcurrency,
+  drainDelay: runtimeTuning.workerDrainDelaySeconds,
+  stalledInterval: runtimeTuning.workerStalledIntervalMs,
+})
 @Injectable()
 export class QueuesProcessor extends WorkerHost {
   private readonly logger = new Logger(QueuesProcessor.name);
@@ -149,6 +154,7 @@ export class QueuesProcessor extends WorkerHost {
               claimedReminder.organizationId &&
             claimedReminder.task.dueDate?.getTime() ===
               claimedReminder.dueDate.getTime() &&
+            claimedReminder.dueDate.getTime() > Date.now() &&
             claimedReminder.task.assigneeId ===
               claimedReminder.recipientId &&
             claimedReminder.task.status !== TaskStatus.DONE &&

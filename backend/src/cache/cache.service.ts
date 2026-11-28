@@ -73,6 +73,15 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async getString(key: string): Promise<string | null | undefined> {
+    try {
+      if (this.redis.status !== 'ready') return undefined;
+      return await this.redis.get(key);
+    } catch {
+      return undefined;
+    }
+  }
+
   private versionKey(organizationId: string): string {
     return `taskforge:projects:v1:org:${organizationId}:version`;
   }

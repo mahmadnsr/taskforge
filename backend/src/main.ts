@@ -22,6 +22,7 @@ async function bootstrap() {
     logger,
   });
   application = app;
+  app.enableShutdownHooks(['SIGINT', 'SIGTERM']);
 
   logger.log({
     event: 'api.startup.container_created',
