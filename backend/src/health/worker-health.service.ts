@@ -2,8 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { createRedisConfig } from '../config/redis.config.js';
+import { withStartupTimeout } from '../common/startup-timeout.js';
 
 const HEARTBEAT_KEY = 'taskforge:worker:heartbeat:v1';
+const REDIS_STARTUP_TIMEOUT_MS = 5_000;
 
 export type WorkerHealthResult =
   | { status: 'active' }
@@ -32,7 +34,11 @@ export class WorkerHealthService {
 
   async onModuleInit(): Promise<void> {
     try {
-      await this.redis.connect();
+      await withStartupTimeout(
+        'Worker health Redis connection',
+        this.redis.connect(),
+        REDIS_STARTUP_TIMEOUT_MS,
+      );
     } catch {
       // The endpoint reports dependency unavailability instead of failing startup.
     }

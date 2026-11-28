@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Job, JobsOptions, Queue } from 'bullmq';
+import { startupFailureDiagnostic } from '../common/startup-failure.js';
 
 export interface TestJobPayload {
   message: string;
@@ -25,10 +26,20 @@ export interface EmailJobPayload {
 
 @Injectable()
 export class QueuesService {
+  private readonly logger = new Logger(QueuesService.name);
+
   constructor(
     @InjectQueue('taskforge')
     private readonly queue: Queue,
-  ) {}
+  ) {
+    this.queue.on?.('error', (error: Error) => {
+      this.logger.warn({
+        event: 'redis.queue.connection_error',
+        message: 'Redis queue connection error',
+        ...startupFailureDiagnostic(error),
+      });
+    });
+  }
 
   async addTestJob(
     message: string,

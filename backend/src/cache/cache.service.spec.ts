@@ -54,6 +54,45 @@ describe('CacheService', () => {
     expect(redisMock.ping).toHaveBeenCalledOnce();
   });
 
+  it('does not block application startup when Redis keeps retrying', async () => {
+    vi.useFakeTimers();
+    redisMock.connect.mockReturnValueOnce(new Promise(() => undefined));
+
+    try {
+      const initialization = service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await expect(initialization).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses Redis after it reconnects following the startup deadline', async () => {
+    vi.useFakeTimers();
+    let finishConnection: (() => void) | undefined;
+    redisMock.status = 'connecting';
+    redisMock.connect.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishConnection = resolve;
+      }),
+    );
+
+    try {
+      const initialization = service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(initialization).resolves.toBeUndefined();
+
+      redisMock.status = 'ready';
+      finishConnection?.();
+      await Promise.resolve();
+
+      await expect(service.pingRedis()).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('returns false when Redis is unavailable', async () => {
     redisMock.status = 'end';
 

@@ -8,10 +8,13 @@ import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { createRedisConfig } from '../config/redis.config.js';
+import { withStartupTimeout } from '../common/startup-timeout.js';
+import { startupFailureDiagnostic } from '../common/startup-failure.js';
 
 const HEARTBEAT_KEY = 'taskforge:worker:heartbeat:v1';
 const HEARTBEAT_INTERVAL_MS = 10_000;
 const HEARTBEAT_TTL_SECONDS = 30;
+const REDIS_STARTUP_TIMEOUT_MS = 5_000;
 
 @Injectable()
 export class WorkerHeartbeatService
@@ -35,19 +38,27 @@ export class WorkerHeartbeatService
     });
 
     this.redis.on('error', (error: Error) => {
-      this.logger.warn(`Worker heartbeat Redis error: ${error.message}`);
+      this.logger.warn({
+        event: 'redis.worker_heartbeat.connection_error',
+        message: 'Worker heartbeat Redis connection error',
+        ...startupFailureDiagnostic(error),
+      });
     });
   }
 
   async onModuleInit(): Promise<void> {
     try {
-      await this.redis.connect();
-    } catch (error) {
-      this.logger.warn(
-        `Worker heartbeat could not connect to Redis: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
+      await withStartupTimeout(
+        'Worker heartbeat Redis connection',
+        this.redis.connect(),
+        REDIS_STARTUP_TIMEOUT_MS,
       );
+    } catch (error) {
+      this.logger.warn({
+        event: 'redis.worker_heartbeat.startup_unavailable',
+        message: 'Worker heartbeat Redis unavailable during startup',
+        ...startupFailureDiagnostic(error),
+      });
     }
 
     await this.publishHeartbeat();

@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { QueuesService } from './queues.service.js';
 
 describe('QueuesService', () => {
+  it('routes queue connection errors through allowlisted diagnostics', () => {
+    const on = vi.fn();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    new QueuesService({ on } as never);
+
+    const handler = on.mock.calls[0]?.[1] as ((error: Error) => void) | undefined;
+    const error = Object.assign(
+      new Error('rediss://default:secret@private.example:6379'),
+      { code: 'ECONNREFUSED' },
+    );
+    handler?.(error);
+
+    expect(on).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(warn).toHaveBeenCalledWith({
+      event: 'redis.queue.connection_error',
+      message: 'Redis queue connection error',
+      failure_category: 'dependency_unavailable',
+      error_code: 'ECONNREFUSED',
+    });
+    warn.mockRestore();
+  });
+
   it('adds a test job with retry and backoff defaults', async () => {
     const add = vi.fn().mockResolvedValue({ id: 'job-1' });
     const service = new QueuesService({ add } as never);

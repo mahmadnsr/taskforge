@@ -20,7 +20,7 @@ function sanitizeString(value: string): string {
       '[REDACTED_JWT]',
     )
     .replace(
-      /\b(?:postgres(?:ql)?|redis):\/\/[^\s'"<>]+/gi,
+      /\b(?:postgres(?:ql)?|rediss?):\/\/[^\s'"<>]+/gi,
       '[REDACTED_CONNECTION_STRING]',
     )
     .replace(

@@ -45,6 +45,20 @@ describe('WorkerHealthService', () => {
     });
   });
 
+  it('does not block application startup when Redis keeps retrying', async () => {
+    vi.useFakeTimers();
+    redisMock.connect.mockReturnValueOnce(new Promise(() => undefined));
+
+    try {
+      const initialization = service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await expect(initialization).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports unknown when no heartbeat exists', async () => {
     redisMock.get.mockResolvedValueOnce(null);
 
