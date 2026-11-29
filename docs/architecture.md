@@ -1,6 +1,6 @@
 # TaskForge architecture
 
-TaskForge is a React single-page application backed by a NestJS GraphQL API and a separate NestJS worker. PostgreSQL holds authoritative business data through Prisma. Redis holds BullMQ jobs. SMTP delivers invitations and reminder email; isolated staging sends to Mailpit.
+TaskForge is a React single-page application backed by a NestJS GraphQL API and a separate NestJS worker. PostgreSQL holds authoritative business data through Prisma. Redis holds BullMQ jobs. SMTP or the Brevo HTTPS API delivers invitations and reminder email; isolated staging sends to Mailpit.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
   Dispatcher -->|publish task jobs| Queue
   Queue --> Worker[NestJS worker]
   Worker -->|reminder state and heartbeat| DB
-  Worker -->|SMTP| Email[Mailpit locally / SMTP provider]
+  Worker -->|SMTP or HTTPS API| Email[Mailpit locally / email provider]
 ```
 
 ## Frontend and API
@@ -35,7 +35,7 @@ Task dependencies are directed edges between nondeleted tasks in one project. Co
 
 ## Background processing and email
 
-Task create/assign/status changes write outbox records in the same transaction as their data change. The outbox dispatcher reads those records and publishes idempotent task-event jobs to BullMQ. Redis is queue transport, not the primary database. A separate worker consumes queue jobs, sends SMTP email, scans due-date reminders, and records a heartbeat. Reminder records and claim checks protect delivery from duplicate processing; an uncertain SMTP outcome is recorded for review rather than blindly retried. Staging directs email to Mailpit.
+Task create/assign/status changes write outbox records in the same transaction as their data change. The outbox dispatcher reads those records and publishes idempotent task-event jobs to BullMQ. Redis is queue transport, not the primary database. A separate worker consumes queue jobs, sends email through the selected provider, scans due-date reminders, and records a heartbeat. Reminder records, claim checks, and provider idempotency keys protect delivery from duplicate processing; an uncertain provider outcome is recorded for review rather than blindly retried. Staging directs SMTP email to Mailpit.
 
 ## Progress and analytics
 

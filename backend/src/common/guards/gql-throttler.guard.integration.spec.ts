@@ -125,4 +125,18 @@ describe('GqlThrottlerGuard integration', () => {
     expect(body.errors?.[0]?.message).toBe('Operation batching disabled.');
     expect(body.errors?.[0]?.extensions?.code).toBe('BAD_REQUEST');
   });
+
+  it('does not let untrusted forwarded IP headers bypass a limit', async () => {
+    app.getHttpAdapter().getInstance().set('trust proxy', false);
+
+    const first = await sendPing('198.51.100.21');
+    const second = await sendPing('198.51.100.22');
+    const third = await sendPing('198.51.100.23');
+
+    expect(first.body.data?.ping).toBe('pong');
+    expect(second.body.data?.ping).toBe('pong');
+    expect(third.body.errors?.[0]?.extensions?.code).toBe(
+      'TOO_MANY_REQUESTS',
+    );
+  });
 });

@@ -2,7 +2,7 @@ import type { LoggerService, LogLevel } from '@nestjs/common';
 import { currentRequestId } from './request-context.js';
 
 const SENSITIVE_KEY =
-  /(?:authorization|body|cookie|credential|database_?url|graphql_?variables|headers?|jwt|pass(?:word)?|payload|refresh_?token|secret|smtp_?pass|token|variables)/i;
+  /(?:api[-_]?key|authorization|body|cookie|credential|database_?url|graphql_?variables|headers?|jwt|pass(?:word)?|payload|refresh_?token|secret|smtp_?pass|token|variables)/i;
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}$/;
 const MAX_STRING_LENGTH = 2_000;
 
@@ -28,7 +28,7 @@ function sanitizeString(value: string): string {
       '$1=[REDACTED]',
     )
     .replace(
-      /\b(password|pass|token|secret|cookie|authorization|database_?url)\s*[:=]\s*([^\s&,;]+)/gi,
+      /\b(api[-_]?key|password|pass|token|secret|cookie|authorization|database_?url)\s*[:=]\s*([^\s&,;]+)/gi,
       '$1=[REDACTED]',
     )
     .slice(0, MAX_STRING_LENGTH);

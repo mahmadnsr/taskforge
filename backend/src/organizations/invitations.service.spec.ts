@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import {
+  EmailDeliveryError,
+  EmailService,
+} from '../email/email.service.js';
 import { InvitationsService, hashToken } from './invitations.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
@@ -76,23 +80,26 @@ describe('InvitationsService.inviteMember', () => {
     expect(emailSend).toHaveBeenCalledOnce();
   });
 
-  it.each(['EMPLOYEE', 'MANAGER', 'ADMIN'])('MANAGER cannot invite %s', async (role) => {
-    memberFindUnique.mockResolvedValue({ role: 'MANAGER' });
+  it.each(['EMPLOYEE', 'MANAGER', 'ADMIN'])(
+    'MANAGER cannot invite %s',
+    async (role) => {
+      memberFindUnique.mockResolvedValue({ role: 'MANAGER' });
 
-    await expect(
-      service.inviteMember('u1', input({ role })),
-    ).rejects.toThrow('Only organization admins can invite members');
+      await expect(service.inviteMember('u1', input({ role }))).rejects.toThrow(
+        'Only organization admins can invite members',
+      );
 
-    expect(inviteCreate).not.toHaveBeenCalled();
-    expect(emailSend).not.toHaveBeenCalled();
-  });
+      expect(inviteCreate).not.toHaveBeenCalled();
+      expect(emailSend).not.toHaveBeenCalled();
+    },
+  );
 
   it('EMPLOYEE cannot invite', async () => {
     memberFindUnique.mockResolvedValue({ role: 'EMPLOYEE' });
 
-    await expect(
-      service.inviteMember('u1', input()),
-    ).rejects.toThrow('Only organization admins can invite members');
+    await expect(service.inviteMember('u1', input())).rejects.toThrow(
+      'Only organization admins can invite members',
+    );
 
     expect(inviteCreate).not.toHaveBeenCalled();
     expect(emailSend).not.toHaveBeenCalled();
@@ -101,9 +108,9 @@ describe('InvitationsService.inviteMember', () => {
   it('rejects non-members before creating an invitation', async () => {
     memberFindUnique.mockResolvedValue(null);
 
-    await expect(
-      service.inviteMember('u2', input()),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.inviteMember('u2', input())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
     expect(memberFindFirst).not.toHaveBeenCalled();
     expect(inviteCreate).not.toHaveBeenCalled();
@@ -113,9 +120,9 @@ describe('InvitationsService.inviteMember', () => {
   it('rejects an email that is already a member', async () => {
     memberFindFirst.mockResolvedValue({ id: 'm9' });
 
-    await expect(
-      service.inviteMember('u1', input()),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.inviteMember('u1', input())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
 
     expect(inviteCreate).not.toHaveBeenCalled();
     expect(emailSend).not.toHaveBeenCalled();
@@ -124,9 +131,9 @@ describe('InvitationsService.inviteMember', () => {
   it('rejects when an active invitation already exists', async () => {
     inviteFindFirst.mockResolvedValue({ id: 'i0' });
 
-    await expect(
-      service.inviteMember('u1', input()),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.inviteMember('u1', input())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
 
     expect(inviteCreate).not.toHaveBeenCalled();
     expect(emailSend).not.toHaveBeenCalled();
@@ -189,6 +196,7 @@ describe('InvitationsService.inviteMember', () => {
     );
     expect(email.html).toContain('Acme Workspace');
     expect(email.html).toContain('EMPLOYEE');
+    expect(email.idempotencyKey).toBe('invitation-i1');
   });
 
   it('uses the configured staging frontend URL in invitation email links', async () => {
@@ -198,8 +206,7 @@ describe('InvitationsService.inviteMember', () => {
 
     const result = await service.inviteMember('u1', input());
     const sent = emailSend.mock.calls[0][0];
-    const expectedLink =
-      `http://127.0.0.1:8088/accept-invitation?token=${result.inviteToken}`;
+    const expectedLink = `http://127.0.0.1:8088/accept-invitation?token=${result.inviteToken}`;
 
     expect(sent.text).toContain(expectedLink);
     expect(sent.html).toContain(`href="${expectedLink}"`);
@@ -224,9 +231,9 @@ describe('InvitationsService.inviteMember', () => {
   it('deletes the pending invitation if email delivery fails', async () => {
     emailSend.mockRejectedValue(new Error('SMTP unavailable'));
 
-    await expect(
-      service.inviteMember('u1', input()),
-    ).rejects.toThrow('SMTP unavailable');
+    await expect(service.inviteMember('u1', input())).rejects.toThrow(
+      'SMTP unavailable',
+    );
 
     expect(inviteDeleteMany).toHaveBeenCalledWith({
       where: {
@@ -240,8 +247,72 @@ describe('InvitationsService.inviteMember', () => {
     emailSend.mockRejectedValue(new Error('SMTP unavailable'));
     inviteDeleteMany.mockRejectedValue(new Error('Database unavailable'));
 
-    await expect(
-      service.inviteMember('u1', input()),
-    ).rejects.toThrow('SMTP unavailable');
+    await expect(service.inviteMember('u1', input())).rejects.toThrow(
+      'SMTP unavailable',
+    );
+  });
+
+  it('retains the invitation and suppresses a duplicate after uncertain delivery', async () => {
+    emailSend.mockRejectedValue(
+      new EmailDeliveryError(
+        'Brevo delivery result is uncertain',
+        'uncertain',
+        false,
+      ),
+    );
+
+    await expect(service.inviteMember('u1', input())).rejects.toThrow(
+      'Brevo delivery result is uncertain',
+    );
+
+    expect(inviteDeleteMany).not.toHaveBeenCalled();
+
+    inviteFindFirst.mockResolvedValue({ id: 'i1' });
+    await expect(service.inviteMember('u1', input())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(emailSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the valid invitation after Brevo reports a duplicate idempotency key', async () => {
+    const values: Record<string, string> = {
+      NODE_ENV: 'development',
+      FRONTEND_URL: 'http://localhost:5173',
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'test-brevo-api-key',
+      BREVO_SENDER_EMAIL: 'noreply@example.com',
+      BREVO_SENDER_NAME: 'TaskForge',
+    };
+    const brevoConfig = {
+      get: (key: string) => values[key],
+    } as unknown as ConfigService;
+    const brevoEmailService = new EmailService(brevoConfig);
+    const brevoInvitationService = new InvitationsService(
+      prisma,
+      brevoConfig,
+      brevoEmailService,
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code: 'duplicate_parameter',
+            message: 'idempotencyKey was already used',
+          }),
+          { status: 400 },
+        ),
+      ),
+    );
+
+    try {
+      await expect(
+        brevoInvitationService.inviteMember('u1', input()),
+      ).resolves.toMatchObject({ id: 'i1' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(inviteDeleteMany).not.toHaveBeenCalled();
   });
 });

@@ -111,11 +111,7 @@ describe('validateEnv', () => {
     expect(validateEnv(config)).toEqual(config);
   });
 
-  it.each([
-    'REDIS_HOST',
-    'REDIS_USERNAME',
-    'REDIS_PASSWORD',
-  ] as const)(
+  it.each(['REDIS_HOST', 'REDIS_USERNAME', 'REDIS_PASSWORD'] as const)(
     'should reject a blank %s when provided',
     (key) => {
       expect(() =>
@@ -139,17 +135,14 @@ describe('validateEnv', () => {
     },
   );
 
-  it.each(['true', 'false'])(
-    'should accept REDIS_TLS value: %s',
-    (value) => {
-      const config = {
-        ...validConfig,
-        REDIS_TLS: value,
-      };
+  it.each(['true', 'false'])('should accept REDIS_TLS value: %s', (value) => {
+    const config = {
+      ...validConfig,
+      REDIS_TLS: value,
+    };
 
-      expect(validateEnv(config)).toEqual(config);
-    },
-  );
+    expect(validateEnv(config)).toEqual(config);
+  });
 
   it.each([
     ['DATABASE_CONNECTION_LIMIT', '0'],
@@ -160,9 +153,9 @@ describe('validateEnv', () => {
     ['OUTBOX_POLL_INTERVAL_MS', '999'],
     ['REMINDER_SCAN_INTERVAL_MS', '59999'],
   ])('should reject invalid runtime tuning %s=%s', (key, value) => {
-    expect(() =>
-      validateEnv({ ...validConfig, [key]: value }),
-    ).toThrow(new RegExp(`${key} must be an integer`));
+    expect(() => validateEnv({ ...validConfig, [key]: value })).toThrow(
+      new RegExp(`${key} must be an integer`),
+    );
   });
 
   it('should reject an unsupported NODE_ENV', () => {
@@ -202,9 +195,7 @@ describe('validateEnv', () => {
         ...validConfig,
         CORS_ORIGINS: origins,
       }),
-    ).toThrow(
-      /CORS_ORIGINS must contain only valid HTTP\/HTTPS origins/,
-    );
+    ).toThrow(/CORS_ORIGINS must contain only valid HTTP\/HTTPS origins/);
   });
 
   it('should allow CORS_ORIGINS to be omitted outside production', () => {
@@ -279,6 +270,54 @@ describe('validateEnv', () => {
     expect(validateEnv(validConfig)).toEqual(validConfig);
   });
 
+  it('should preserve SMTP as the default email provider', () => {
+    expect(validateEnv(validConfig)).toEqual(validConfig);
+  });
+
+  it('should accept a valid Brevo configuration', () => {
+    const config = {
+      ...validConfig,
+      EMAIL_PROVIDER: 'brevo',
+      BREVO_API_KEY: 'test-api-key',
+      BREVO_SENDER_EMAIL: 'noreply@example.com',
+      BREVO_SENDER_NAME: 'TaskForge',
+    };
+
+    expect(validateEnv(config)).toEqual(config);
+  });
+
+  it.each(['BREVO_API_KEY', 'BREVO_SENDER_EMAIL'] as const)(
+    'should require %s when Brevo is selected',
+    (key) => {
+      const config = {
+        ...validConfig,
+        EMAIL_PROVIDER: 'brevo',
+        BREVO_API_KEY: 'test-api-key',
+        BREVO_SENDER_EMAIL: 'noreply@example.com',
+        [key]: '',
+      };
+
+      expect(() => validateEnv(config)).toThrow(new RegExp(key));
+    },
+  );
+
+  it('should reject unsupported email providers', () => {
+    expect(() =>
+      validateEnv({ ...validConfig, EMAIL_PROVIDER: 'automatic' }),
+    ).toThrow(/EMAIL_PROVIDER must be either smtp or brevo/);
+  });
+
+  it('should reject an invalid Brevo sender address', () => {
+    expect(() =>
+      validateEnv({
+        ...validConfig,
+        EMAIL_PROVIDER: 'brevo',
+        BREVO_API_KEY: 'test-api-key',
+        BREVO_SENDER_EMAIL: 'not-an-email',
+      }),
+    ).toThrow(/BREVO_SENDER_EMAIL/);
+  });
+
   it('should reject HTTP frontend URLs in production', () => {
     expect(() =>
       validateEnv({
@@ -303,18 +342,21 @@ describe('validateEnv', () => {
   });
 
   it('should require a separate metrics token in production', () => {
-    expect(() => validateEnv({
-      ...validConfig,
-      NODE_ENV: 'production',
-      CORS_ORIGINS: 'https://app.example.com',
-    })).toThrow(/METRICS_ACCESS_TOKEN is required in production/);
+    expect(() =>
+      validateEnv({
+        ...validConfig,
+        NODE_ENV: 'production',
+        CORS_ORIGINS: 'https://app.example.com',
+      }),
+    ).toThrow(/METRICS_ACCESS_TOKEN is required in production/);
   });
 
   it.each(['short', 'x'.repeat(31), `x${'y'.repeat(31)}\n`])(
     'should reject an invalid metrics token: %s',
     (value) => {
-      expect(() => validateEnv({ ...validConfig, METRICS_ACCESS_TOKEN: value }))
-        .toThrow(/METRICS_ACCESS_TOKEN/);
+      expect(() =>
+        validateEnv({ ...validConfig, METRICS_ACCESS_TOKEN: value }),
+      ).toThrow(/METRICS_ACCESS_TOKEN/);
     },
   );
 
@@ -332,7 +374,6 @@ describe('validateEnv', () => {
     },
   );
 
-
   it('should allow TRUST_PROXY to be omitted', () => {
     expect(validateEnv(validConfig)).toEqual(validConfig);
   });
@@ -349,18 +390,17 @@ describe('validateEnv', () => {
     },
   );
 
-  it.each([
-    '10.0.0.0/8',
-    '172.16.0.0/12,10.0.0.0/8',
-    '192.168.1.1, 10.0.0.1',
-  ])('should accept valid TRUST_PROXY IP/CIDR value: %s', (value) => {
-    const config = {
-      ...validConfig,
-      TRUST_PROXY: value,
-    };
+  it.each(['10.0.0.0/8', '172.16.0.0/12,10.0.0.0/8', '192.168.1.1, 10.0.0.1'])(
+    'should accept valid TRUST_PROXY IP/CIDR value: %s',
+    (value) => {
+      const config = {
+        ...validConfig,
+        TRUST_PROXY: value,
+      };
 
-    expect(validateEnv(config)).toEqual(config);
-  });
+      expect(validateEnv(config)).toEqual(config);
+    },
+  );
 
   it.each(['true', '*', '', '  ', 'not-an-ip', '10.0.0.0/8, *'])(
     'should reject invalid TRUST_PROXY value: %s',

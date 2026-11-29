@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { Job } from 'bullmq';
 import { TaskReminderStatus, TaskStatus } from '@prisma/client';
-import { EmailService } from '../email/email.service.js';
+import { EmailDeliveryError, EmailService } from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { QueuesProcessor } from './queues.processor.js';
 
@@ -73,9 +73,7 @@ describe('QueuesProcessor', () => {
    * The processor then atomically claims the reminder.
    * The second read returns the reminder with the captured claim timestamp.
    */
-  const mockReminderFlow = (
-    overrides: Record<string, unknown> = {},
-  ): void => {
+  const mockReminderFlow = (overrides: Record<string, unknown> = {}): void => {
     let claimAt: Date | undefined;
 
     prisma.taskReminder.findUnique
@@ -109,7 +107,9 @@ describe('QueuesProcessor', () => {
   };
 
   it('processes test jobs', async () => {
-    const log = vi.spyOn(processor['logger'], 'log').mockImplementation(() => {});
+    const log = vi
+      .spyOn(processor['logger'], 'log')
+      .mockImplementation(() => {});
 
     await processor.process({
       id: 'test-1',
@@ -117,10 +117,12 @@ describe('QueuesProcessor', () => {
       data: { message: 'hello' },
     } as Job);
 
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({
-      event: 'queue.test_job.processed',
-      job_name: 'test-job',
-    }));
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'queue.test_job.processed',
+        job_name: 'test-job',
+      }),
+    );
     expect(JSON.stringify(log.mock.calls)).not.toContain('hello');
     expect(emailService.send).not.toHaveBeenCalled();
 
@@ -128,7 +130,9 @@ describe('QueuesProcessor', () => {
   });
 
   it('processes task events', async () => {
-    const log = vi.spyOn(processor['logger'], 'log').mockImplementation(() => {});
+    const log = vi
+      .spyOn(processor['logger'], 'log')
+      .mockImplementation(() => {});
 
     await processor.process({
       id: 'event-1',
@@ -143,11 +147,13 @@ describe('QueuesProcessor', () => {
       },
     } as Job);
 
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({
-      event: 'queue.task_event.processed',
-      job_name: 'task-event',
-      event_type: 'TASK_CREATED',
-    }));
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'queue.task_event.processed',
+        job_name: 'task-event',
+        event_type: 'TASK_CREATED',
+      }),
+    );
     expect(JSON.stringify(log.mock.calls)).not.toContain('org-1');
     expect(JSON.stringify(log.mock.calls)).not.toContain('task-1');
     expect(emailService.send).not.toHaveBeenCalled();
@@ -156,8 +162,12 @@ describe('QueuesProcessor', () => {
   });
 
   it('logs bounded job lifecycle metadata without job payloads', () => {
-    const log = vi.spyOn(processor['logger'], 'log').mockImplementation(() => {});
-    const error = vi.spyOn(processor['logger'], 'error').mockImplementation(() => {});
+    const log = vi
+      .spyOn(processor['logger'], 'log')
+      .mockImplementation(() => {});
+    const error = vi
+      .spyOn(processor['logger'], 'error')
+      .mockImplementation(() => {});
     const job = {
       name: 'task-event',
       attemptsMade: 1,
@@ -180,7 +190,9 @@ describe('QueuesProcessor', () => {
   });
 
   it('sends normal email jobs through EmailService', async () => {
-    const log = vi.spyOn(processor['logger'], 'log').mockImplementation(() => {});
+    const log = vi
+      .spyOn(processor['logger'], 'log')
+      .mockImplementation(() => {});
 
     await processor.process({
       id: 'email-1',
@@ -197,11 +209,10 @@ describe('QueuesProcessor', () => {
       to: 'user@example.com',
       subject: 'Welcome',
       text: 'Welcome to TaskForge',
+      idempotencyKey: 'welcome-user-1',
     });
 
-    expect(log).toHaveBeenCalledWith(
-      'Email sent successfully. job=email-1',
-    );
+    expect(log).toHaveBeenCalledWith('Email sent successfully. job=email-1');
 
     expect(prisma.taskReminder.updateMany).not.toHaveBeenCalled();
 
@@ -227,8 +238,40 @@ describe('QueuesProcessor', () => {
     ).rejects.toThrow('SMTP connection failed');
   });
 
+  it('does not blindly retry an uncertain normal email result', async () => {
+    emailService.send.mockRejectedValueOnce(
+      new EmailDeliveryError(
+        'Brevo delivery result is uncertain',
+        'uncertain',
+        false,
+      ),
+    );
+    const errorLog = vi
+      .spyOn(processor['logger'], 'error')
+      .mockImplementation(() => {});
+
+    await expect(
+      processor.process({
+        id: 'email-uncertain',
+        name: 'send-email',
+        data: {
+          to: 'user@example.com',
+          subject: 'Welcome',
+          text: 'Welcome',
+          idempotencyKey: 'welcome-user-uncertain',
+        },
+      } as Job),
+    ).resolves.toBeUndefined();
+
+    expect(errorLog).toHaveBeenCalledWith(
+      'Email delivery outcome uncertain. Automatic retry suppressed. job=email-uncertain',
+    );
+  });
+
   it('sends a reminder after successfully claiming it', async () => {
-    const log = vi.spyOn(processor['logger'], 'log').mockImplementation(() => {});
+    const log = vi
+      .spyOn(processor['logger'], 'log')
+      .mockImplementation(() => {});
 
     mockReminderFlow();
 
@@ -248,6 +291,7 @@ describe('QueuesProcessor', () => {
       to: 'user@example.com',
       subject: 'Task reminder',
       text: 'Your task is due soon',
+      idempotencyKey: 'deadline-reminder-1',
     });
 
     expect(prisma.taskReminder.updateMany).toHaveBeenCalledTimes(2);
@@ -259,10 +303,7 @@ describe('QueuesProcessor', () => {
           id: 'reminder-1',
           emailSentAt: null,
           status: {
-            in: [
-              TaskReminderStatus.PENDING,
-              TaskReminderStatus.QUEUED,
-            ],
+            in: [TaskReminderStatus.PENDING, TaskReminderStatus.QUEUED],
           },
         }),
         data: expect.objectContaining({
@@ -425,7 +466,11 @@ describe('QueuesProcessor', () => {
     } as Job);
 
     expect(emailService.send).not.toHaveBeenCalled();
-    expect(prisma.taskReminder.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: TaskReminderStatus.SKIPPED }) }));
+    expect(prisma.taskReminder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: TaskReminderStatus.SKIPPED }),
+      }),
+    );
   });
 
   it('sends only one reminder email when two processing attempts overlap', async () => {
@@ -450,25 +495,27 @@ describe('QueuesProcessor', () => {
       });
     });
 
-    prisma.taskReminder.updateMany.mockImplementation(async (args: {
-      data?: {
-        status?: TaskReminderStatus;
-        emailProcessingAt?: Date;
-      };
-    }) => {
-      if (args.data?.status === TaskReminderStatus.PROCESSING) {
-        claimAttempts += 1;
+    prisma.taskReminder.updateMany.mockImplementation(
+      async (args: {
+        data?: {
+          status?: TaskReminderStatus;
+          emailProcessingAt?: Date;
+        };
+      }) => {
+        if (args.data?.status === TaskReminderStatus.PROCESSING) {
+          claimAttempts += 1;
 
-        if (claimAttempts === 1) {
-          claimAt = args.data.emailProcessingAt;
-          return { count: 1 };
+          if (claimAttempts === 1) {
+            claimAt = args.data.emailProcessingAt;
+            return { count: 1 };
+          }
+
+          return { count: 0 };
         }
 
-        return { count: 0 };
-      }
-
-      return { count: 1 };
-    });
+        return { count: 1 };
+      },
+    );
 
     const job = {
       id: 'email-reminder-overlap',
@@ -482,10 +529,7 @@ describe('QueuesProcessor', () => {
       },
     } as Job;
 
-    await Promise.all([
-      processor.process(job),
-      processor.process(job),
-    ]);
+    await Promise.all([processor.process(job), processor.process(job)]);
 
     expect(claimAttempts).toBe(2);
     expect(emailService.send).toHaveBeenCalledTimes(1);
@@ -493,6 +537,7 @@ describe('QueuesProcessor', () => {
       to: 'user@example.com',
       subject: 'Task reminder',
       text: 'Your task is due soon',
+      idempotencyKey: 'deadline-reminder-1',
     });
   });
 
@@ -576,6 +621,129 @@ describe('QueuesProcessor', () => {
         }),
         data: {
           lastError: 'Delivery outcome uncertain: SMTP connection failed',
+        },
+      }),
+    );
+  });
+
+  it('releases the reminder claim for an explicit retryable Brevo rejection', async () => {
+    mockReminderFlow();
+    emailService.send.mockRejectedValueOnce(
+      new EmailDeliveryError(
+        'Brevo rate limit or quota was exceeded',
+        'rejected',
+        true,
+        429,
+        30,
+      ),
+    );
+
+    const job = {
+        id: 'email-reminder-rate-limit',
+        name: 'send-email',
+        opts: {
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 2_000 },
+        },
+        data: {
+          to: 'user@example.com',
+          subject: 'Task reminder',
+          text: 'Your task is due soon',
+          idempotencyKey: 'deadline-reminder-1',
+          reminderId: 'reminder-1',
+        },
+      } as unknown as Job;
+
+    await expect(processor.process(job)).rejects.toMatchObject({
+      statusCode: 429,
+      retryable: true,
+    });
+
+    expect(job.opts).toMatchObject({
+      attempts: 5,
+      backoff: { type: 'fixed', delay: 30_000 },
+    });
+
+    expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: TaskReminderStatus.QUEUED,
+          emailProcessingAt: null,
+          lastError: 'Brevo rate limit or quota was exceeded',
+        }),
+      }),
+    );
+  });
+
+  it('suppresses retries for an ambiguous Brevo 5xx response', async () => {
+    mockReminderFlow();
+    emailService.send.mockRejectedValueOnce(
+      new EmailDeliveryError(
+        'Brevo delivery result is uncertain',
+        'uncertain',
+        false,
+        503,
+      ),
+    );
+
+    await expect(
+      processor.process({
+        id: 'email-reminder-brevo-503',
+        name: 'send-email',
+        opts: { attempts: 5 },
+        data: {
+          to: 'user@example.com',
+          subject: 'Task reminder',
+          text: 'Your task is due soon',
+          idempotencyKey: 'deadline-reminder-1',
+          reminderId: 'reminder-1',
+        },
+      } as Job),
+    ).resolves.toBeUndefined();
+
+    expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: {
+          lastError:
+            'Delivery outcome uncertain: Brevo delivery result is uncertain',
+        },
+      }),
+    );
+  });
+
+  it('does not retry a definite non-retryable Brevo rejection', async () => {
+    mockReminderFlow();
+    emailService.send.mockRejectedValueOnce(
+      new EmailDeliveryError(
+        'Brevo rejected the configured credentials or sender',
+        'rejected',
+        false,
+        401,
+      ),
+    );
+
+    await expect(
+      processor.process({
+        id: 'email-reminder-invalid-credentials',
+        name: 'send-email',
+        data: {
+          to: 'user@example.com',
+          subject: 'Task reminder',
+          text: 'Your task is due soon',
+          idempotencyKey: 'deadline-reminder-1',
+          reminderId: 'reminder-1',
+        },
+      } as Job),
+    ).rejects.toThrow('Brevo rejected the configured credentials or sender');
+
+    expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: {
+          lastError:
+            'Delivery rejected: Brevo rejected the configured credentials or sender',
         },
       }),
     );
@@ -745,49 +913,49 @@ describe('QueuesProcessor', () => {
     errorLog.mockRestore();
   });
 
-  it.each([
-    '2026-10-27T10:59:59.999Z',
-    '2026-10-27T11:00:00.000Z',
-  ])('skips a reminder whose deadline is %s', async (deadline) => {
-    const dueDate = new Date(deadline);
+  it.each(['2026-10-27T10:59:59.999Z', '2026-10-27T11:00:00.000Z'])(
+    'skips a reminder whose deadline is %s',
+    async (deadline) => {
+      const dueDate = new Date(deadline);
 
-    mockReminderFlow({
-      dueDate,
-      task: {
-        ...createReminder().task,
+      mockReminderFlow({
         dueDate,
-      },
-    });
+        task: {
+          ...createReminder().task,
+          dueDate,
+        },
+      });
 
-    await processor.process({
-      id: 'expired-reminder',
-      name: 'send-email',
-      data: {
-        to: 'user@example.com',
-        subject: 'Task reminder',
-        text: 'Your task is due soon',
-        idempotencyKey: 'deadline-reminder-1',
-        reminderId: 'reminder-1',
-      },
-    } as Job);
+      await processor.process({
+        id: 'expired-reminder',
+        name: 'send-email',
+        data: {
+          to: 'user@example.com',
+          subject: 'Task reminder',
+          text: 'Your task is due soon',
+          idempotencyKey: 'deadline-reminder-1',
+          reminderId: 'reminder-1',
+        },
+      } as Job);
 
-    expect(emailService.send).not.toHaveBeenCalled();
+      expect(emailService.send).not.toHaveBeenCalled();
 
-    expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: 'reminder-1',
-          status: TaskReminderStatus.PROCESSING,
-          emailSentAt: null,
+      expect(prisma.taskReminder.updateMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: 'reminder-1',
+            status: TaskReminderStatus.PROCESSING,
+            emailSentAt: null,
+          }),
+          data: expect.objectContaining({
+            status: TaskReminderStatus.SKIPPED,
+            emailProcessingAt: null,
+          }),
         }),
-        data: expect.objectContaining({
-          status: TaskReminderStatus.SKIPPED,
-          emailProcessingAt: null,
-        }),
-      }),
-    );
-  });
+      );
+    },
+  );
 
   it('rejects unknown job types', async () => {
     await expect(

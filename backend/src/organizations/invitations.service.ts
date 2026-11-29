@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, Role } from '@prisma/client';
-import { EmailService } from '../email/email.service.js';
+import { EmailService, isEmailDeliveryError } from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InviteMemberInput } from './dto/invite-member.input.js';
 
@@ -55,7 +55,9 @@ export class InvitationsService {
     }
 
     if (caller.role !== Role.ADMIN) {
-      throw new ForbiddenException('Only organization admins can invite members');
+      throw new ForbiddenException(
+        'Only organization admins can invite members',
+      );
     }
 
     const existingMember = await this.prisma.organizationMember.findFirst({
@@ -119,8 +121,7 @@ export class InvitationsService {
       this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
 
     const frontendUrl = configuredFrontendUrl.replace(/\/+$/, '');
-    const acceptUrl =
-      `${frontendUrl}/accept-invitation?token=${encodeURIComponent(token)}`;
+    const acceptUrl = `${frontendUrl}/accept-invitation?token=${encodeURIComponent(token)}`;
 
     const organizationName = organization.name;
     const safeOrganizationName = escapeHtml(organizationName);
@@ -193,18 +194,22 @@ export class InvitationsService {
         subject,
         text,
         html,
+        idempotencyKey: `invitation-${invitation.id}`,
       });
     } catch (error) {
-      // Email delivery fail hone par unusable pending invitation clean up karo.
-      try {
-        await this.prisma.organizationInvitation.deleteMany({
-          where: {
-            id: invitation.id,
-            acceptedAt: null,
-          },
-        });
-      } catch {
-        // Original email error ko preserve karo.
+      // Keep the invitation usable when the provider may have accepted it.
+      // The existing-invitation check then prevents a duplicate resend.
+      if (!isEmailDeliveryError(error) || error.outcome !== 'uncertain') {
+        try {
+          await this.prisma.organizationInvitation.deleteMany({
+            where: {
+              id: invitation.id,
+              acceptedAt: null,
+            },
+          });
+        } catch {
+          // Preserve the original email error.
+        }
       }
 
       throw error;
@@ -229,12 +234,7 @@ export class InvitationsService {
     }
 
     return this.prisma.$transaction((tx) =>
-      this.acceptInvitationInTransaction(
-        tx,
-        userId,
-        user.email,
-        token,
-      ),
+      this.acceptInvitationInTransaction(tx, userId, user.email, token),
     );
   }
 

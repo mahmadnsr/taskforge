@@ -6,6 +6,13 @@ const REQUIRED = [
 
 const NODE_ENVS = ['development', 'production', 'test'];
 
+function containsAsciiControl(value: string, includeSpace = false): boolean {
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < (includeSpace ? 33 : 32) || code === 127;
+  });
+}
+
 export function validateEnv(config: Record<string, unknown>) {
   const errors: string[] = [];
 
@@ -34,19 +41,21 @@ export function validateEnv(config: Record<string, unknown>) {
     config.NODE_ENV === 'production' &&
     (typeof metricsToken !== 'string' || metricsToken.length < 32)
   ) {
-    errors.push('METRICS_ACCESS_TOKEN is required in production and must be at least 32 characters');
+    errors.push(
+      'METRICS_ACCESS_TOKEN is required in production and must be at least 32 characters',
+    );
   } else if (
     metricsToken !== undefined &&
-    (
-      typeof metricsToken !== 'string' ||
+    (typeof metricsToken !== 'string' ||
       metricsToken.length < 32 ||
       Array.from(metricsToken).some((character) => {
         const code = character.charCodeAt(0);
         return code <= 32 || code === 127;
-      })
-    )
+      }))
   ) {
-    errors.push('METRICS_ACCESS_TOKEN must be at least 32 non-whitespace characters');
+    errors.push(
+      'METRICS_ACCESS_TOKEN must be at least 32 non-whitespace characters',
+    );
   }
 
   // Application port
@@ -54,13 +63,11 @@ export function validateEnv(config: Record<string, unknown>) {
 
   if (
     port !== undefined &&
-    (
-      (typeof port !== 'string' && typeof port !== 'number') ||
+    ((typeof port !== 'string' && typeof port !== 'number') ||
       String(port).trim() === '' ||
       !Number.isInteger(Number(port)) ||
       Number(port) < 1 ||
-      Number(port) > 65535
-    )
+      Number(port) > 65535)
   ) {
     errors.push('PORT must be an integer between 1 and 65535');
   }
@@ -115,10 +122,7 @@ export function validateEnv(config: Record<string, unknown>) {
   const frontendUrl = config.FRONTEND_URL;
 
   if (frontendUrl !== undefined) {
-    if (
-      typeof frontendUrl !== 'string' ||
-      frontendUrl.trim() === ''
-    ) {
+    if (typeof frontendUrl !== 'string' || frontendUrl.trim() === '') {
       errors.push('FRONTEND_URL must be a valid HTTP/HTTPS base URL');
     } else {
       try {
@@ -129,8 +133,7 @@ export function validateEnv(config: Record<string, unknown>) {
           url.origin !== frontendUrl ||
           url.username !== '' ||
           url.password !== '' ||
-          (config.NODE_ENV === 'production' &&
-            url.protocol !== 'https:')
+          (config.NODE_ENV === 'production' && url.protocol !== 'https:')
         ) {
           errors.push(
             'FRONTEND_URL must be a valid base URL without paths; production requires HTTPS',
@@ -142,18 +145,64 @@ export function validateEnv(config: Record<string, unknown>) {
     }
   }
 
+  // Transactional email provider. SMTP remains the default so existing
+  // deployments and local Mailpit continue to work without EMAIL_PROVIDER.
+  const emailProvider = config.EMAIL_PROVIDER;
+
+  if (
+    emailProvider !== undefined &&
+    (typeof emailProvider !== 'string' ||
+      !['smtp', 'brevo'].includes(emailProvider))
+  ) {
+    errors.push('EMAIL_PROVIDER must be either smtp or brevo');
+  }
+
+  if (emailProvider === 'brevo') {
+    const apiKey = config.BREVO_API_KEY;
+    const senderEmail = config.BREVO_SENDER_EMAIL;
+    const senderName = config.BREVO_SENDER_NAME;
+
+    if (
+      typeof apiKey !== 'string' ||
+      apiKey.trim() === '' ||
+      containsAsciiControl(apiKey, true)
+    ) {
+      errors.push('BREVO_API_KEY is required for the Brevo email provider');
+    }
+
+    if (
+      typeof senderEmail !== 'string' ||
+      senderEmail.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)
+    ) {
+      errors.push(
+        'BREVO_SENDER_EMAIL must be a valid email address for the Brevo email provider',
+      );
+    }
+
+    if (
+      senderName !== undefined &&
+      (typeof senderName !== 'string' ||
+        senderName.trim() === '' ||
+        senderName.length > 100 ||
+        containsAsciiControl(senderName))
+    ) {
+      errors.push(
+        'BREVO_SENDER_NAME must be 1-100 characters without control characters',
+      );
+    }
+  }
+
   // Redis port
   const redisPort = config.REDIS_PORT;
 
   if (
     redisPort !== undefined &&
-    (
-      (typeof redisPort !== 'string' && typeof redisPort !== 'number') ||
+    ((typeof redisPort !== 'string' && typeof redisPort !== 'number') ||
       String(redisPort).trim() === '' ||
       !Number.isInteger(Number(redisPort)) ||
       Number(redisPort) < 1 ||
-      Number(redisPort) > 65535
-    )
+      Number(redisPort) > 65535)
   ) {
     errors.push('REDIS_PORT must be an integer between 1 and 65535');
   }
@@ -200,7 +249,9 @@ export function validateEnv(config: Record<string, unknown>) {
         Number(raw) < minimum ||
         Number(raw) > maximum)
     ) {
-      errors.push(`${key} must be an integer between ${minimum} and ${maximum}`);
+      errors.push(
+        `${key} must be an integer between ${minimum} and ${maximum}`,
+      );
     }
   }
 
