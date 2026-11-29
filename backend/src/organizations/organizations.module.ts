@@ -8,6 +8,7 @@ import { MemberManagementService } from './member-management.service.js';
 import { MemberManagementResolver } from './member-management.resolver.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { EmailModule } from '../email/email.module.js';
+import { InvitationThrottlerGuard } from './invitation-throttler.guard.js';
 
 @Module({
   imports: [PrismaModule, EmailModule],
@@ -17,6 +18,7 @@ import { EmailModule } from '../email/email.module.js';
     OrganizationMembersResolver,
     InvitationsService,
     InvitationsResolver,
+    InvitationThrottlerGuard,
     MemberManagementService,
     MemberManagementResolver,
   ],

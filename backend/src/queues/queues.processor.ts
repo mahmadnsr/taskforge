@@ -1,8 +1,12 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
+import { Job, UnrecoverableError } from 'bullmq';
 import { TaskReminderStatus, TaskStatus } from '@prisma/client';
-import { EmailService } from '../email/email.service.js';
+import {
+  type EmailDeliveryError,
+  EmailService,
+  isEmailDeliveryError,
+} from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   EmailJobPayload,
@@ -90,10 +94,7 @@ export class QueuesProcessor extends WorkerHost {
               id: reminder.id,
               emailSentAt: null,
               status: {
-                in: [
-                  TaskReminderStatus.PENDING,
-                  TaskReminderStatus.QUEUED,
-                ],
+                in: [TaskReminderStatus.PENDING, TaskReminderStatus.QUEUED],
               },
             },
             data: {
@@ -155,8 +156,7 @@ export class QueuesProcessor extends WorkerHost {
             claimedReminder.task.dueDate?.getTime() ===
               claimedReminder.dueDate.getTime() &&
             claimedReminder.dueDate.getTime() > Date.now() &&
-            claimedReminder.task.assigneeId ===
-              claimedReminder.recipientId &&
+            claimedReminder.task.assigneeId === claimedReminder.recipientId &&
             claimedReminder.task.status !== TaskStatus.DONE &&
             claimedReminder.task.deletedAt === null &&
             claimedReminder.recipient.email === data.to;
@@ -204,14 +204,64 @@ export class QueuesProcessor extends WorkerHost {
             to: data.to,
             subject: data.subject,
             text: data.text,
+            idempotencyKey: data.idempotencyKey,
           });
         } catch (error) {
+          const deliveryError = isEmailDeliveryError(error) ? error : undefined;
+
+          if (deliveryError?.statusCode === 429) {
+            this.applyProviderRetryDelay(job, deliveryError);
+          }
+
           if (data.reminderId && claimAt) {
             const message =
-              error instanceof Error ? error.message : 'Email delivery outcome unknown';
+              error instanceof Error
+                ? error.message
+                : 'Email delivery outcome unknown';
 
-            // SMTP errors can be ambiguous: the provider may have accepted
-            // the email even if the connection failed before confirmation.
+            if (
+              deliveryError?.outcome === 'rejected' &&
+              deliveryError.retryable
+            ) {
+              // An explicit rejection means no email was accepted, so it is
+              // safe to release the claim for BullMQ's bounded retry policy.
+              await this.releaseReminderClaim(data.reminderId, claimAt, error);
+              throw error;
+            }
+
+            if (
+              deliveryError &&
+              (deliveryError.outcome === 'not_attempted' ||
+                (deliveryError.outcome === 'rejected' &&
+                  !deliveryError.retryable))
+            ) {
+              const classification =
+                deliveryError.outcome === 'not_attempted'
+                  ? 'Delivery not attempted'
+                  : 'Delivery rejected';
+
+              try {
+                await this.prisma.taskReminder.updateMany({
+                  where: {
+                    id: data.reminderId,
+                    status: TaskReminderStatus.PROCESSING,
+                    emailProcessingAt: claimAt,
+                    emailSentAt: null,
+                  },
+                  data: { lastError: `${classification}: ${message}` },
+                });
+              } catch (recordError) {
+                this.logger.error(
+                  `Could not record terminal email failure. Automatic retry suppressed. reminder=${data.reminderId} job=${job.id}`,
+                  recordError instanceof Error ? recordError.stack : undefined,
+                );
+              }
+
+              throw new UnrecoverableError(message);
+            }
+
+            // Network and SMTP errors can be ambiguous: the provider may have
+            // accepted the email even without a confirmation response.
             // Keep the claim so BullMQ cannot automatically resend it.
             try {
               await this.prisma.taskReminder.updateMany({
@@ -240,11 +290,24 @@ export class QueuesProcessor extends WorkerHost {
             return;
           }
 
-          // Preserve retry behaviour for ordinary emails without reminders.
+          if (deliveryError?.outcome === 'uncertain') {
+            this.logger.error(
+              `Email delivery outcome uncertain. Automatic retry suppressed. job=${job.id}`,
+            );
+            return;
+          }
+
+          if (deliveryError && !deliveryError.retryable) {
+            throw new UnrecoverableError(deliveryError.message);
+          }
+
+          // Retry only explicit, retryable provider rejections or legacy
+          // errors that do not carry an outcome classification.
           throw error;
         }
 
-        // SMTP accepted the email. Record the result using the claim token.
+        // The selected provider accepted the email. Record the result using
+        // the claim token.
         // If this database write fails, suppress automatic retry to reduce
         // duplicate-email risk.
         if (data.reminderId && claimAt) {
@@ -308,9 +371,10 @@ export class QueuesProcessor extends WorkerHost {
 
   @OnWorkerEvent('completed')
   onJobCompleted(job: Job): void {
-    const durationMs = job.processedOn && job.finishedOn
-      ? Math.max(0, job.finishedOn - job.processedOn)
-      : undefined;
+    const durationMs =
+      job.processedOn && job.finishedOn
+        ? Math.max(0, job.finishedOn - job.processedOn)
+        : undefined;
     this.logger.log({
       event: 'queue.job.completed',
       message: 'Queue job completed',
@@ -384,5 +448,20 @@ export class QueuesProcessor extends WorkerHost {
         releaseError instanceof Error ? releaseError.stack : undefined,
       );
     }
+  }
+
+  private applyProviderRetryDelay(
+    job: Job,
+    error: EmailDeliveryError,
+  ): void {
+    if (error.retryAfterSeconds === undefined) return;
+
+    // BullMQ still enforces the job's configured attempts. Updating the
+    // in-memory backoff affects only this failure, so a later 429 can supply a
+    // fresh provider delay without creating an unbounded retry loop.
+    job.opts.backoff = {
+      type: 'fixed',
+      delay: Math.max(1_000, error.retryAfterSeconds * 1_000),
+    };
   }
 }

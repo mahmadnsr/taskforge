@@ -11,7 +11,8 @@ Deploy the static frontend behind an HTTPS-capable web server or CDN. Route API,
 GraphQL, SSE, health, and protected metrics traffic to the Nest API. Run the
 worker either separately or through the optional combined supervisor.
 Both processes require PostgreSQL and Redis connectivity.
-Email delivery currently uses SMTP.
+Email delivery supports either SMTP (including local Mailpit) or Brevo's HTTPS
+transactional email API.
 
 PostgreSQL is authoritative. Redis carries BullMQ jobs, cache state, and worker
 heartbeats. Losing Redis can delay work, but business records and the
@@ -22,25 +23,46 @@ transactional outbox remain in PostgreSQL for recovery.
 Use a deployment secret manager. Do not commit environment files or copy local
 staging credentials.
 
-| Variable | Runtime purpose |
-| --- | --- |
-| `NODE_ENV=production`, `PORT` | Production validation and API listener |
-| `DATABASE_URL` | Application PostgreSQL connection |
-| `DATABASE_URL_UNPOOLED` | Direct PostgreSQL connection used by Prisma migrations |
-| `JWT_ACCESS_SECRET` | Independent JWT signing secret, at least 32 characters |
-| `JWT_ACCESS_EXPIRES_IN` | Access-token lifetime; defaults to `15m` |
-| `REFRESH_TOKEN_TTL_DAYS` | Refresh-token lifetime; defaults to 7 days |
-| `METRICS_ACCESS_TOKEN` | Independent non-whitespace bearer token, at least 32 characters |
-| `CORS_ORIGINS` | Comma-separated exact browser origins, without paths or trailing slashes |
-| `FRONTEND_URL` | Public frontend origin used for invitation links |
-| `REDIS_HOST`, `REDIS_PORT` | Redis endpoint |
-| `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_TLS` | Managed Redis authentication and TLS when required |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Invitation and notification delivery |
-| `TRUST_PROXY` | Explicit trusted proxy ranges; omit unless the proxy path is controlled |
-| `VITE_GRAPHQL_URL` | Public GraphQL URL compiled into the frontend artifact |
+| Variable                                                        | Runtime purpose                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `NODE_ENV=production`, `PORT`                                   | Production validation and API listener                                   |
+| `DATABASE_URL`                                                  | Application PostgreSQL connection                                        |
+| `DATABASE_URL_UNPOOLED`                                         | Direct PostgreSQL connection used by Prisma migrations                   |
+| `JWT_ACCESS_SECRET`                                             | Independent JWT signing secret, at least 32 characters                   |
+| `JWT_ACCESS_EXPIRES_IN`                                         | Access-token lifetime; defaults to `15m`                                 |
+| `REFRESH_TOKEN_TTL_DAYS`                                        | Refresh-token lifetime; defaults to 7 days                               |
+| `METRICS_ACCESS_TOKEN`                                          | Independent non-whitespace bearer token, at least 32 characters          |
+| `CORS_ORIGINS`                                                  | Comma-separated exact browser origins, without paths or trailing slashes |
+| `FRONTEND_URL`                                                  | Public frontend origin used for invitation links                         |
+| `REDIS_HOST`, `REDIS_PORT`                                      | Redis endpoint                                                           |
+| `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_TLS`                 | Managed Redis authentication and TLS when required                       |
+| `EMAIL_PROVIDER`                                                | Optional `smtp` (default) or `brevo` provider selection                  |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | SMTP/Mailpit delivery when SMTP is selected                              |
+| `BREVO_API_KEY`                                                 | Secret Brevo API credential; required only for `EMAIL_PROVIDER=brevo`    |
+| `BREVO_SENDER_EMAIL`                                            | Verified Brevo sender address                                            |
+| `BREVO_SENDER_NAME`                                             | Sender display name; defaults to `TaskForge`                             |
+| `TRUST_PROXY`                                                   | Explicit trusted proxy ranges; omit unless the proxy path is controlled  |
+| `VITE_GRAPHQL_URL`                                              | Public GraphQL URL compiled into the frontend artifact                   |
 
 The backend validates required values at startup. Production requires a metrics
 token. Never set `TRUST_PROXY=true`; configure only known proxy hops or ranges.
+
+### Render environment for Brevo
+
+Set these values on every backend process that can send email (the API for
+invitations and the worker/combined process for reminders):
+
+```text
+EMAIL_PROVIDER=brevo
+BREVO_API_KEY=<secret value from the Render secret environment>
+BREVO_SENDER_EMAIL=<sender address verified in Brevo>
+BREVO_SENDER_NAME=TaskForge
+```
+
+Do not expect SMTP fallback: a Brevo failure remains a Brevo failure. Keep the
+existing SMTP variables only if another environment still selects SMTP. Never
+put `BREVO_API_KEY` in a frontend variable, build argument, repository file, or
+log.
 
 ## Network and TLS
 
@@ -88,9 +110,25 @@ retention appropriate to the hosting platform.
 
 Use authenticated Redis and TLS where supported. Redis persistence and high
 availability reduce delayed-job loss, but recovery must still reconcile the
-PostgreSQL outbox. Configure SMTP with a verified sender and monitor rejected or
-uncertain delivery outcomes; the worker intentionally avoids blind retries when
-provider acceptance is ambiguous.
+PostgreSQL outbox. Configure a verified sender and monitor rejected or uncertain
+delivery outcomes; the worker intentionally avoids blind retries when provider
+acceptance is ambiguous.
+
+A successful Brevo API response means Brevo accepted the request and returned a
+message identifier. It does not prove inbox delivery: later outcomes can include
+bounces, blocks, spam filtering, or delay. Reconcile those outcomes in Brevo;
+do not reset reminder state merely because the recipient did not see a message.
+
+Brevo idempotency keys are UUIDs placed in the request body's `headers` object.
+Brevo currently documents a 30-minute TTL. A `duplicate_parameter` response for
+the same key within that window is treated as prior acceptance, so TaskForge
+keeps the existing invitation/reminder state instead of creating another send.
+
+HTTP 429 is an explicit retryable rejection and uses the existing bounded
+BullMQ attempt policy. Provider `Retry-After` and `x-sib-ratelimit-reset`
+headers override that attempt's delay. Credential and other non-retryable 4xx
+responses stop automatic retries. Network failures, timeouts, HTTP 408, and 5xx
+responses are ambiguous and are never blindly retried.
 
 ## Resource-constrained combined deployment
 
@@ -109,14 +147,14 @@ termination. Allow at least 15 seconds of container termination grace time.
 
 ### Runtime tuning
 
-| Variable | Standalone default | Combined default | Range |
-| --- | --- | --- | --- |
-| DATABASE_CONNECTION_LIMIT | Prisma default | 1 per process | 1-10 |
-| DATABASE_POOL_TIMEOUT_SECONDS | Prisma default | 10 | 1-60 |
-| WORKER_CONCURRENCY | 1 | 1 | 1-4 |
-| WORKER_DRAIN_DELAY_SECONDS | 5 | 180 | 1-180 |
-| OUTBOX_POLL_INTERVAL_MS | 1000 | 15000 | 1000-60000 |
-| REMINDER_SCAN_INTERVAL_MS | 300000 | 300000 | 60000-3600000 |
+| Variable                      | Standalone default | Combined default | Range         |
+| ----------------------------- | ------------------ | ---------------- | ------------- |
+| DATABASE_CONNECTION_LIMIT     | Prisma default     | 1 per process    | 1-10          |
+| DATABASE_POOL_TIMEOUT_SECONDS | Prisma default     | 10               | 1-60          |
+| WORKER_CONCURRENCY            | 1                  | 1                | 1-4           |
+| WORKER_DRAIN_DELAY_SECONDS    | 5                  | 180              | 1-180         |
+| OUTBOX_POLL_INTERVAL_MS       | 1000               | 15000            | 1000-60000    |
+| REMINDER_SCAN_INTERVAL_MS     | 300000             | 300000           | 60000-3600000 |
 
 Supply these settings through the process environment before startup.
 Explicit PostgreSQL URL pool parameters take precedence.
@@ -128,9 +166,17 @@ Stalled-job checks run every 60 seconds in combined mode and every
 
 ### Free-tier limitations
 
-- Sleeping instances cannot provide continuous background processing.
+- Render Free web services can sleep after 15 minutes without inbound traffic;
+  a sleeping combined API/worker cannot process reminders continuously. Render
+  Background Workers do not have a Free instance type. Use paid, always-on
+  compute for dependable deadlines.
 - Reminder recovery windows are bounded; extended downtime can miss reminders.
 - Expired reminders are skipped.
+- Brevo's current Free plan advertises 300 sends per day. Limits and account
+  policy can change; verify the dashboard before release. Exhaustion can delay
+  email beyond TaskForge's deadline.
+- API rate limits and daily send credits are different controls. Treat HTTP 429
+  as a capacity signal and investigate quota before any manual replay.
 - Local Redis command estimates are not provider billing guarantees.
 - Verify managed Redis compatibility and email transport availability.
 - Do not use artificial keep-alive traffic to bypass hosting restrictions.
@@ -149,12 +195,12 @@ Do not reset databases or delete queues during rollback.
 
 ## Health and monitoring
 
-| Endpoint | Meaning |
-| --- | --- |
-| `/health/live` | API process is running |
-| `/health/ready` | PostgreSQL and Redis are reachable; returns failure when either is down |
-| `/health/worker` | Worker heartbeat is active, unknown, or unavailable |
-| `/metrics` | Bearer-protected Prometheus text metrics |
+| Endpoint         | Meaning                                                                 |
+| ---------------- | ----------------------------------------------------------------------- |
+| `/health/live`   | API process is running                                                  |
+| `/health/ready`  | PostgreSQL and Redis are reachable; returns failure when either is down |
+| `/health/worker` | Worker heartbeat is active, unknown, or unavailable                     |
+| `/metrics`       | Bearer-protected Prometheus text metrics                                |
 
 Use liveness only for process restart decisions and readiness for traffic
 routing. Alert on readiness failures, missing worker heartbeat, authentication

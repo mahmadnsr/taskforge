@@ -39,6 +39,7 @@ describe('StructuredLogger', () => {
   it('redacts sensitive keys and secret-like strings without emitting log-control characters', () => {
     const sanitized = observabilitySanitizeForTest({
       password: 'secret-password',
+      BREVO_API_KEY: 'brevo-secret-key',
       refreshToken: 'refresh-value',
       headers: { 'x-api-key': 'header-secret' },
       payload: { email: 'private@example.test' },
@@ -53,6 +54,7 @@ describe('StructuredLogger', () => {
     const serialized = JSON.stringify(sanitized);
 
     expect(serialized).not.toContain('secret-password');
+    expect(serialized).not.toContain('brevo-secret-key');
     expect(serialized).not.toContain('refresh-value');
     expect(serialized).not.toContain('abc.def.ghi');
     expect(serialized).not.toContain('user:password');
@@ -63,6 +65,17 @@ describe('StructuredLogger', () => {
     expect(serialized).not.toContain('private GraphQL value');
     expect(serialized).not.toContain('\\n');
     expect(serialized).toContain('[REDACTED]');
+  });
+
+  it('redacts Brevo API keys embedded in error messages', () => {
+    const serialized = JSON.stringify(
+      observabilitySanitizeForTest(
+        new Error('request failed api-key=xkeysib-must-not-appear'),
+      ),
+    );
+
+    expect(serialized).not.toContain('xkeysib-must-not-appear');
+    expect(serialized).toContain('api-key=[REDACTED]');
   });
 
   it('redacts connection strings and authorization or cookie text in error messages', () => {
